@@ -11,5 +11,5 @@ export function createOpenAIModel(apiKey: string) {
   });
 
   // Use the specific model configured for this project
-  return customOpenAI("gpt-4.1-nano");
+  return customOpenAI("gpt-5.6-luna");
 }

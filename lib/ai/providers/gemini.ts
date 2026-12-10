@@ -11,5 +11,5 @@ export function createGeminiModel(apiKey: string) {
   });
 
   // Use the specific model configured for this project
-  return customGoogle("models/gemini-2.0-flash");
+  return customGoogle("gemini-4-hydrogen");
 }
