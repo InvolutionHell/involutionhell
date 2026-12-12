@@ -3,8 +3,7 @@ import {
   defineConfig,
   frontmatterSchema,
 } from "fumadocs-mdx/config";
-import { z } from "zod";
-import { WORK_TOPICS } from "./lib/works";
+import { TRY_LINK_RULE, workFrontmatterFields } from "./lib/works-schema";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import { visit } from "unist-util-visit";
@@ -32,21 +31,12 @@ export const works = defineDocs({
   dir: "content/works",
   docs: {
     files: ["**/*.mdx"],
-    schema: frontmatterSchema.extend({
-      description: z.string().min(1),
-      author: z.string().min(1),
-      authorGithub: z
-        .string()
-        .regex(/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/)
-        .optional(),
-      date: z.coerce.date(),
-      topics: z.array(z.enum(WORK_TOPICS)).min(1),
-      tools: z.array(z.string()).default([]),
-      demo: z.string().url().optional(),
-      repo: z.string().url().optional(),
-      cover: z.string().optional(),
-      sample: z.boolean().default(false),
-    }),
+    schema: frontmatterSchema
+      .extend(workFrontmatterFields)
+      .refine(TRY_LINK_RULE.check, {
+        message: TRY_LINK_RULE.message,
+        path: TRY_LINK_RULE.path,
+      }),
   },
 });
 

@@ -11,10 +11,21 @@ export const WORK_TOPICS = [
 
 export type WorkTopic = (typeof WORK_TOPICS)[number];
 
+export const WORK_STAGES = ["first-try", "usable", "has-users"] as const;
+
+export type WorkStage = (typeof WORK_STAGES)[number];
+
 export function isWorkTopic(value: unknown): value is WorkTopic {
   return (
     typeof value === "string" &&
     (WORK_TOPICS as readonly string[]).includes(value)
+  );
+}
+
+export function isWorkStage(value: unknown): value is WorkStage {
+  return (
+    typeof value === "string" &&
+    (WORK_STAGES as readonly string[]).includes(value)
   );
 }
 
@@ -26,27 +37,38 @@ export interface WorkSummary {
   authorGithub?: string;
   date: string;
   topics: WorkTopic[];
+  stage: WorkStage;
   tools: string[];
+  stack: string[];
   demo?: string;
   repo?: string;
   cover?: string;
+  featured: boolean;
   sample: boolean;
 }
 
 export function sortWorks(list: WorkSummary[]): WorkSummary[] {
   return [...list].sort((a, b) => {
     if (a.sample !== b.sample) return a.sample ? 1 : -1;
+    if (a.featured !== b.featured) return a.featured ? -1 : 1;
     if (a.date !== b.date) return a.date < b.date ? 1 : -1;
     return a.slug.localeCompare(b.slug);
   });
 }
 
-export function filterWorksByTopic(
+export interface WorkFilter {
+  topic: WorkTopic | null;
+  stage: WorkStage | null;
+}
+
+export function filterWorks(
   list: WorkSummary[],
-  topic: WorkTopic | null,
+  { topic, stage }: WorkFilter,
 ): WorkSummary[] {
-  if (!topic) return list;
-  return list.filter((w) => w.topics.includes(topic));
+  return list.filter(
+    (w) =>
+      (!topic || w.topics.includes(topic)) && (!stage || w.stage === stage),
+  );
 }
 
 export function countWorksByTopic(
@@ -62,6 +84,32 @@ export function countWorksByTopic(
   return counts;
 }
 
+export function countWorksByStage(
+  list: WorkSummary[],
+): Record<WorkStage, number> {
+  const counts = Object.fromEntries(WORK_STAGES.map((t) => [t, 0])) as Record<
+    WorkStage,
+    number
+  >;
+  for (const w of list) counts[w.stage] += 1;
+  return counts;
+}
+
+export function moreByAuthor(
+  list: WorkSummary[],
+  current: WorkSummary,
+  limit = 3,
+): WorkSummary[] {
+  const key = (w: WorkSummary) =>
+    w.authorGithub ? `gh:${w.authorGithub.toLowerCase()}` : `name:${w.author}`;
+  const target = key(current);
+  return sortWorks(
+    list.filter(
+      (w) => w.slug !== current.slug && !w.sample && key(w) === target,
+    ),
+  ).slice(0, limit);
+}
+
 export function toIsoDay(value: Date | string): string {
   const d = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(d.getTime())) return String(value);
@@ -72,7 +120,7 @@ const REPO = "https://github.com/InvolutionHell/involutionhell";
 export const WORKS_CONTENT_DIR = "content/works";
 
 export function buildWorkEditUrl(filePath: string): string {
-  const encoded = [WORKS_CONTENT_DIR, ...filePath.split("/")]
+  const encoded = [...WORKS_CONTENT_DIR.split("/"), ...filePath.split("/")]
     .filter(Boolean)
     .map(encodeURIComponent)
     .join("/");
@@ -92,45 +140,52 @@ export function buildWorkSubmitUrl(): string {
 // 和 content/works/TEMPLATE.md 保持一致（tests/works.test.ts 会校验）。
 export const WORK_TEMPLATE = `---
 title: 作品名
-description: 一句话说清楚它是什么、解决什么问题
+description: 一句话：它帮谁解决什么问题
 author: 你的昵称
 authorGithub: your-github-id
 date: 2026-01-01
 topics:
-  - agent
+  - ai-app
+stage: usable
 tools:
   - Claude Code
+stack:
+  - Next.js
 demo: https://example.com
 repo: https://github.com/you/your-repo
 ---
 
-## 它是什么
+> demo 和 repo 至少填一个，别人要能直接试用。把截图或 30 秒录屏放在这一段，然后删掉这句提示。
 
-一两段话：做了什么、给谁用、现在能用到什么程度。可以放截图或 GIF。
+## 怎么做的
 
-## 用了什么工具和模型
-
-- 编码：例如 Claude Code / Cursor / Codex
-- 模型：例如 Claude、GPT、本地模型
-- 部署和其他服务：例如 Vercel、Supabase
+- 技术栈和部署：
+- 花了多长时间、大概多少钱（API 和部署费用）：
+- 人和 AI 怎么分工：哪些是你想的、你改的、你验证的
 
 ## 关键提示词
 
-贴 1 到 3 段真正起作用的提示词，说明在什么阶段用的。
+贴 1 到 3 条原文，并说一句为什么这样写有效。
 
 \`\`\`text
 在这里贴提示词
 \`\`\`
 
-## 卡在哪里
+## 卡点和解法
 
-AI 写不出来、写错了、或者你自己没想清楚的地方。
+至少写一个。
 
-## 怎么解决的
+- 卡在哪：
+- 试过什么：
+- 最后怎么解决的、背后的原理：（能链到知识库文章更好）
 
-换了什么说法、补了什么上下文、哪部分最后是自己手写的。
+## 安全和成本自检
 
-## 如果重来一次
+- [ ] 仓库和前端代码里没有 API Key 或密码
+- [ ] 有登录或数据库的话，别人看不到别人的数据
+- [ ] 用量暴涨时不会产生意外账单
 
-会换什么工具、提示词怎么写、哪一步应该更早做。
+## 下一步和想要的反馈
+
+接下来打算做什么，希望大家帮你看哪里。
 `;

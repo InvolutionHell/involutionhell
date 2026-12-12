@@ -580,6 +580,17 @@
       "tooling": "Developer tools",
       "game": "Games & creative",
       "data": "Data & analytics"
-    }
+    },
+    "stageLabel": "Stage",
+    "featured": "Featured",
+    "stack": "Stack",
+    "moreByAuthor": "More from this author",
+    "stages": {
+      "first-try": "First try",
+      "usable": "Usable",
+      "has-users": "Has real users"
+    },
+    "commentGuide": "Ask with curiosity and offer alternatives rather than just saying it's wrong. Be specific about problems without being harsh, and don't tell the author to go learn the basics first.",
+    "commentsTitle": "Discussion"
   }
 }

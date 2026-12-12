@@ -1,19 +1,25 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
+  WORK_STAGES,
   WORK_TEMPLATE,
   WORK_TOPICS,
   buildWorkEditUrl,
   buildWorkSubmitUrl,
+  countWorksByStage,
   countWorksByTopic,
-  filterWorksByTopic,
+  filterWorks,
+  isWorkStage,
   isWorkTopic,
+  moreByAuthor,
   sortWorks,
   toIsoDay,
   type WorkSummary,
 } from "@/lib/works";
+import { workFrontmatterSchema } from "@/lib/works-schema";
+import matter from "gray-matter";
 import en from "@/messages/en.json";
 import zh from "@/messages/zh.json";
 
@@ -25,31 +31,66 @@ function work(overrides: Partial<WorkSummary> = {}): WorkSummary {
     author: "someone",
     date: "2026-12-01",
     topics: ["agent"],
-    tools: [],
+    stage: "usable",
+    tools: ["Claude Code"],
+    stack: [],
+    featured: false,
     sample: false,
     ...overrides,
   };
 }
 
 describe("works helpers", () => {
-  it("真实作品排在示例前面，同类按日期倒序", () => {
+  it("精选在前、示例在最后，同类按日期倒序", () => {
     const sorted = sortWorks([
       work({ slug: "sample-new", sample: true, date: "2026-12-30" }),
       work({ slug: "old", date: "2026-01-01" }),
       work({ slug: "new", date: "2026-12-01" }),
+      work({ slug: "picked", featured: true, date: "2025-01-01" }),
     ]);
-    expect(sorted.map((w) => w.slug)).toEqual(["new", "old", "sample-new"]);
+    expect(sorted.map((w) => w.slug)).toEqual([
+      "picked",
+      "new",
+      "old",
+      "sample-new",
+    ]);
   });
 
-  it("按话题筛选，null 表示全部", () => {
+  it("按话题和阶段组合筛选，null 表示不限", () => {
     const list = [
-      work({ slug: "a", topics: ["agent", "testing"] }),
-      work({ slug: "b", topics: ["deploy"] }),
+      work({ slug: "a", topics: ["agent", "testing"], stage: "first-try" }),
+      work({ slug: "b", topics: ["testing"], stage: "has-users" }),
+      work({ slug: "c", topics: ["deploy"], stage: "has-users" }),
     ];
-    expect(filterWorksByTopic(list, "testing").map((w) => w.slug)).toEqual([
-      "a",
+    const slugs = (
+      topic: WorkSummary["topics"][number] | null,
+      stage: WorkSummary["stage"] | null,
+    ) => filterWorks(list, { topic, stage }).map((w) => w.slug);
+    expect(slugs("testing", null)).toEqual(["a", "b"]);
+    expect(slugs(null, "has-users")).toEqual(["b", "c"]);
+    expect(slugs("testing", "has-users")).toEqual(["b"]);
+    expect(slugs(null, null)).toHaveLength(3);
+  });
+
+  it("阶段计数", () => {
+    const counts = countWorksByStage([
+      work({ stage: "usable" }),
+      work({ stage: "usable" }),
+      work({ stage: "has-users" }),
     ]);
-    expect(filterWorksByTopic(list, null)).toHaveLength(2);
+    expect(counts).toEqual({ "first-try": 0, usable: 2, "has-users": 1 });
+  });
+
+  it("作者的其他作品：按 GitHub 账号匹配，排除自己和示例", () => {
+    const current = work({ slug: "me", authorGithub: "Mira" });
+    const list = [
+      current,
+      work({ slug: "two", authorGithub: "mira", date: "2026-12-05" }),
+      work({ slug: "sample", authorGithub: "mira", sample: true }),
+      work({ slug: "other", authorGithub: "someone" }),
+      work({ slug: "same-name-no-gh", author: "someone" }),
+    ];
+    expect(moreByAuthor(list, current).map((w) => w.slug)).toEqual(["two"]);
   });
 
   it("话题计数覆盖全部话题，重复话题只算一次", () => {
@@ -62,7 +103,9 @@ describe("works helpers", () => {
     expect(Object.keys(counts).sort()).toEqual([...WORK_TOPICS].sort());
   });
 
-  it("isWorkTopic 只认白名单", () => {
+  it("isWorkTopic / isWorkStage 只认白名单", () => {
+    expect(isWorkStage("usable")).toBe(true);
+    expect(isWorkStage("done")).toBe(false);
     expect(isWorkTopic("agent")).toBe(true);
     expect(isWorkTopic("Agent")).toBe(false);
     expect(isWorkTopic(undefined)).toBe(false);
@@ -98,10 +141,35 @@ describe("works content contract", () => {
     expect(file).toBe(WORK_TEMPLATE);
   });
 
-  it("每个话题在中英文文案里都有翻译", () => {
+  it("每个话题和阶段在中英文文案里都有翻译", () => {
     for (const tp of WORK_TOPICS) {
       expect(zh.works.topics[tp]).toBeTruthy();
       expect(en.works.topics[tp]).toBeTruthy();
     }
+    for (const st of WORK_STAGES) {
+      expect(zh.works.stages[st]).toBeTruthy();
+      expect(en.works.stages[st]).toBeTruthy();
+    }
+  });
+
+  const worksDir = path.resolve(__dirname, "../content/works");
+  const workFiles = readdirSync(worksDir).filter((f) => f.endsWith(".mdx"));
+
+  it.each(workFiles)("%s 的 frontmatter 合规", (file) => {
+    const { data } = matter(readFileSync(path.join(worksDir, file), "utf8"));
+    const result = workFrontmatterSchema.safeParse(data);
+    expect(result.success, JSON.stringify(result.error?.issues)).toBe(true);
+  });
+
+  it("模板本身的 frontmatter 合规", () => {
+    const { data } = matter(WORK_TEMPLATE);
+    expect(workFrontmatterSchema.safeParse(data).success).toBe(true);
+  });
+
+  it("没有 demo 也没有 repo 的作品不合规", () => {
+    const { data } = matter(WORK_TEMPLATE);
+    delete data.demo;
+    delete data.repo;
+    expect(workFrontmatterSchema.safeParse(data).success).toBe(false);
   });
 });

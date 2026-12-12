@@ -580,6 +580,17 @@
       "tooling": "开发者工具",
       "game": "游戏与创意",
       "data": "数据与分析"
-    }
+    },
+    "stageLabel": "阶段",
+    "featured": "精选",
+    "stack": "技术栈",
+    "moreByAuthor": "这位作者的其他作品",
+    "stages": {
+      "first-try": "第一次做",
+      "usable": "能用",
+      "has-users": "有真实用户"
+    },
+    "commentGuide": "评论时带着好奇提问，给替代方案而不是只说不对；指出问题要具体但不刻薄，别要求作者「先去学基础」。",
+    "commentsTitle": "讨论"
   }
 }
