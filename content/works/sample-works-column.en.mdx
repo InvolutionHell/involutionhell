@@ -1,0 +1,51 @@
+---
+title: "Sample: adding a Works column to Involution Hell"
+description: Using Claude Code to add a works column with a retrospective template to an existing Next.js + Fumadocs site
+author: Involution Hell
+date: 2026-12-12
+topics:
+  - fullstack
+  - agent
+tools:
+  - Claude Code
+repo: https://github.com/InvolutionHell/involutionhell
+sample: true
+---
+
+> This is a format sample that shows what a work page looks like. It can be removed once real submissions arrive.
+
+## What it is
+
+The Works column you are looking at. More and more people in the community build things with AI,
+but the results are scattered across personal repos and nobody sees the process. The Works column
+puts each project next to its retrospective: the project shows the result, the retrospective shows the method.
+
+## Tools and models
+
+- Coding: Claude Code, on a local branch
+- Site: Next.js App Router, Fumadocs MDX, next-intl
+- Deploy: Vercel (the site's existing setup)
+
+## Key prompts
+
+```text
+Read how this repo structures content and i18n, then add a new fumadocs
+collection under content/works, one mdx per work, with author, topics, tools,
+demo and repo links in frontmatter. Both list and detail pages must stay static;
+don't use searchParams for topic filtering.
+```
+
+## Where it got stuck
+
+The first idea was a `?topic=` query parameter for filtering, but the repo's CLAUDE.md says
+next-intl pages that read searchParams or cookies turn from static into dynamic rendering.
+
+## How it was solved
+
+Filtering became a client component: the page renders every work at build time and the buttons
+only toggle what is visible in the browser, with `history.replaceState` writing the topic back to
+the URL so the filtered view can be shared.
+
+## If I did it again
+
+Read CLAUDE.md first. This repo writes down the mistakes it has already made.

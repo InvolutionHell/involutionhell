@@ -7,6 +7,8 @@
 
 - `docs/` — 全部社区文档。fumadocs 在 build 时从这里递归扫 `.md` / `.mdx`，
   自动生成 PageTree（左侧 sidebar 用）。
+- `works/` — 作品专栏：社区成员的 vibe coding 作品和复盘，每个作品一个
+  `.mdx`。渲染在 `/[locale]/works`，投稿方式见 `works/README.md`。
 
 ## 命名约定
 

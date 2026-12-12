@@ -5,6 +5,7 @@
       "rank": "排行榜",
       "community": "社区",
       "feed": "分享墙",
+      "works": "作品",
       "contact": "联系"
     }
   },
@@ -548,5 +549,37 @@
     "switchAccount": "换个账号",
     "invalid": "登录请求无效。请回到原网站重新发起登录。",
     "failed": "授权失败。请重试，仍然不行就回到原网站重新发起登录。"
+  },
+  "works": {
+    "metaTitle": "作品专栏 · Involution Hell",
+    "metaDescription": "社区成员用 AI 做出来的作品和复盘：用了什么工具和提示词、卡在哪里、怎么解决的。",
+    "kicker": "Community · Works",
+    "title": "作品专栏",
+    "intro": "社区成员用 AI 做出来的东西。每个作品都附复盘：用了什么工具和提示词、卡在哪里、怎么解决的。",
+    "submit": "投稿作品",
+    "guide": "投稿说明",
+    "all": "全部",
+    "count": "{count} 个作品",
+    "empty": "这个话题下还没有作品。",
+    "sample": "示例",
+    "demo": "在线体验",
+    "repo": "源码",
+    "tools": "工具",
+    "topicsLabel": "话题",
+    "by": "作者",
+    "published": "发布于",
+    "back": "返回作品专栏",
+    "edit": "在 GitHub 上编辑",
+    "noCover": "no cover",
+    "topics": {
+      "agent": "Agent 与自动化",
+      "fullstack": "全栈应用",
+      "deploy": "部署与运维",
+      "testing": "测试与质量",
+      "ai-app": "AI 应用",
+      "tooling": "开发者工具",
+      "game": "游戏与创意",
+      "data": "数据与分析"
+    }
   }
 }

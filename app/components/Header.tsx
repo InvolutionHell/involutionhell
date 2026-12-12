@@ -62,6 +62,15 @@ export async function Header() {
               {t("nav.feed")}
             </Link>
             <Link
+              href="/works"
+              className="hover:text-[#CC0000] transition-colors"
+              data-umami-event="navigation_click"
+              data-umami-event-region="header"
+              data-umami-event-label="works"
+            >
+              {t("nav.works")}
+            </Link>
+            <Link
               href="/#contact"
               className="hover:text-[#CC0000] transition-colors"
               data-umami-event="navigation_click"

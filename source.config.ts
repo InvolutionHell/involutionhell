@@ -1,4 +1,10 @@
-import { defineDocs, defineConfig } from "fumadocs-mdx/config";
+import {
+  defineDocs,
+  defineConfig,
+  frontmatterSchema,
+} from "fumadocs-mdx/config";
+import { z } from "zod";
+import { WORK_TOPICS } from "./lib/works";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import { visit } from "unist-util-visit";
@@ -18,6 +24,30 @@ import type { Root } from "mdast";
  */
 export const docs = defineDocs({
   dir: "content/docs",
+});
+
+// files 只收 .mdx：content/works 下的 README.md / TEMPLATE.md 是给投稿人看的，
+// 不能被当成作品页渲染。
+export const works = defineDocs({
+  dir: "content/works",
+  docs: {
+    files: ["**/*.mdx"],
+    schema: frontmatterSchema.extend({
+      description: z.string().min(1),
+      author: z.string().min(1),
+      authorGithub: z
+        .string()
+        .regex(/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/)
+        .optional(),
+      date: z.coerce.date(),
+      topics: z.array(z.enum(WORK_TOPICS)).min(1),
+      tools: z.array(z.string()).default([]),
+      demo: z.string().url().optional(),
+      repo: z.string().url().optional(),
+      cover: z.string().optional(),
+      sample: z.boolean().default(false),
+    }),
+  },
 });
 
 /**
