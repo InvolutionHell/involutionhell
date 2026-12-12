@@ -1,0 +1,55 @@
+---
+title: 示例：给内卷地狱加一个作品专栏
+description: 用 Claude Code 在现有 Next.js + Fumadocs 站点里加一个带复盘模板的作品专栏
+author: Involution Hell
+date: 2026-12-12
+topics:
+  - fullstack
+  - agent
+stage: usable
+tools:
+  - Claude Code
+stack:
+  - Next.js
+  - Fumadocs
+  - next-intl
+repo: https://github.com/InvolutionHell/involutionhell
+sample: true
+---
+
+> 这是一篇格式示例，用来展示作品页长什么样。有真实投稿后可以删掉。
+
+你现在看到的作品专栏本身。社区里越来越多人在用 AI 写东西，但成品散落在各自的仓库里，
+别人看不到过程。作品专栏把作品和复盘放在一起：作品给人看效果，复盘给人学方法。
+
+## 怎么做的
+
+- 技术栈和部署：Next.js App Router、Fumadocs MDX、next-intl，沿用站点现有的 Vercel 部署
+- 时间和花费：一个下午，没有额外费用
+- 人和 AI 怎么分工：要做什么、模板里放哪些小节由人定；读仓库、写页面和测试交给 Claude Code；构建结果和页面效果由人在合并前检查
+
+## 关键提示词
+
+```text
+读懂这个仓库的内容结构和 i18n 约定，在 content/works 下加一个新的 fumadocs
+集合，每个作品一个 mdx，frontmatter 带作者、话题、工具、演示和源码链接。
+列表页和详情页都要能 SSG，按话题筛选不要用 searchParams。
+```
+
+最后一句最有用：不写的话，AI 很自然会用查询参数做筛选。
+
+## 卡点和解法
+
+- 卡在哪：列表页一开始想用 `?topic=` 查询参数做筛选，但仓库的 CLAUDE.md 写明了 next-intl 页面一旦在服务端读 searchParams 或 cookies，就会从静态渲染变成动态渲染，CPU 会涨。
+- 试过什么：先考虑给每个话题单独生成静态页，但话题多了页面数会成倍增加。
+- 最后怎么解决的：筛选改成客户端组件。页面在构建时把全部作品渲染出来，按钮只在浏览器里切换显示哪些，再把当前话题写回网址，方便分享。
+
+## 安全和成本自检
+
+- [x] 仓库和前端代码里没有 API Key 或密码
+- [x] 没有登录和数据库，不涉及别人的数据
+- [x] 全部页面静态生成，用量暴涨也不会多跑服务端
+
+## 下一步和想要的反馈
+
+想知道话题分类够不够用，以及复盘模板的必填项会不会太多。

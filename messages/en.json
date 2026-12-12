@@ -5,6 +5,7 @@
       "rank": "Rank",
       "community": "Community",
       "feed": "Feed",
+      "works": "Works",
       "contact": "Contact"
     }
   },
@@ -548,5 +549,48 @@
     "switchAccount": "Use a different account",
     "invalid": "This sign-in request is invalid. Please go back to the site and start signing in again.",
     "failed": "Authorization failed. Try again, or go back to the site and start signing in again."
+  },
+  "works": {
+    "metaTitle": "Works · Involution Hell",
+    "metaDescription": "Projects community members built with AI, each with a retrospective: tools and prompts used, where it got stuck, and how it was solved.",
+    "kicker": "Community · Works",
+    "title": "Works",
+    "intro": "Things community members built with AI. Every work comes with a retrospective: the tools and prompts used, where it got stuck, and how it was solved.",
+    "submit": "Submit a work",
+    "guide": "Submission guide",
+    "all": "All",
+    "count": "{count, plural, one {# work} other {# works}}",
+    "empty": "No works under this topic yet.",
+    "sample": "Sample",
+    "demo": "Live demo",
+    "repo": "Source",
+    "tools": "Tools",
+    "topicsLabel": "Topics",
+    "by": "By",
+    "published": "Published",
+    "back": "Back to Works",
+    "edit": "Edit on GitHub",
+    "noCover": "no cover",
+    "topics": {
+      "agent": "Agents & automation",
+      "fullstack": "Full-stack apps",
+      "deploy": "Deploy & ops",
+      "testing": "Testing & quality",
+      "ai-app": "AI apps",
+      "tooling": "Developer tools",
+      "game": "Games & creative",
+      "data": "Data & analytics"
+    },
+    "stageLabel": "Stage",
+    "featured": "Featured",
+    "stack": "Stack",
+    "moreByAuthor": "More from this author",
+    "stages": {
+      "first-try": "First try",
+      "usable": "Usable",
+      "has-users": "Has real users"
+    },
+    "commentGuide": "Ask with curiosity and offer alternatives rather than just saying it's wrong. Be specific about problems without being harsh, and don't tell the author to go learn the basics first.",
+    "commentsTitle": "Discussion"
   }
 }

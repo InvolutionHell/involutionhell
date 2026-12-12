@@ -1,4 +1,9 @@
-import { defineDocs, defineConfig } from "fumadocs-mdx/config";
+import {
+  defineDocs,
+  defineConfig,
+  frontmatterSchema,
+} from "fumadocs-mdx/config";
+import { TRY_LINK_RULE, workFrontmatterFields } from "./lib/works-schema";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import { visit } from "unist-util-visit";
@@ -18,6 +23,21 @@ import type { Root } from "mdast";
  */
 export const docs = defineDocs({
   dir: "content/docs",
+});
+
+// files 只收 .mdx：content/works 下的 README.md / TEMPLATE.md 是给投稿人看的，
+// 不能被当成作品页渲染。
+export const works = defineDocs({
+  dir: "content/works",
+  docs: {
+    files: ["**/*.mdx"],
+    schema: frontmatterSchema
+      .extend(workFrontmatterFields)
+      .refine(TRY_LINK_RULE.check, {
+        message: TRY_LINK_RULE.message,
+        path: TRY_LINK_RULE.path,
+      }),
+  },
 });
 
 /**

@@ -1,0 +1,57 @@
+---
+title: "Sample: adding a Works column to Involution Hell"
+description: Using Claude Code to add a works column with a retrospective template to an existing Next.js + Fumadocs site
+author: Involution Hell
+date: 2026-12-12
+topics:
+  - fullstack
+  - agent
+stage: usable
+tools:
+  - Claude Code
+stack:
+  - Next.js
+  - Fumadocs
+  - next-intl
+repo: https://github.com/InvolutionHell/involutionhell
+sample: true
+---
+
+> This is a format sample that shows what a work page looks like. It can be removed once real submissions arrive.
+
+The Works column you are looking at. More and more people in the community build things with AI,
+but the results are scattered across personal repos and nobody sees the process. The Works column
+puts each project next to its retrospective: the project shows the result, the retrospective shows the method.
+
+## How it was built
+
+- Stack and deploy: Next.js App Router, Fumadocs MDX, next-intl, on the site's existing Vercel setup
+- Time and cost: one afternoon, no extra cost
+- Who did what: a person decided what to build and which sections the template has; Claude Code read the repo and wrote the pages and tests; a person checks the build and the pages before merging
+
+## Key prompts
+
+```text
+Read how this repo structures content and i18n, then add a new fumadocs
+collection under content/works, one mdx per work, with author, topics, tools,
+demo and repo links in frontmatter. Both list and detail pages must stay static;
+don't use searchParams for topic filtering.
+```
+
+The last sentence mattered most: without it, a query parameter is the obvious way to filter.
+
+## Where it got stuck and how it was solved
+
+- Stuck on: the first idea was a `?topic=` query parameter, but the repo's CLAUDE.md says next-intl pages that read searchParams or cookies on the server turn from static into dynamic rendering.
+- Tried: one static page per topic, which multiplies the page count as topics grow.
+- Solved by: a client-side filter. Every work is rendered at build time, the buttons only toggle what's visible in the browser, and the current topic is written back to the URL so it can be shared.
+
+## Security and cost check
+
+- [x] No API keys or passwords in the repo or frontend code
+- [x] No sign-in or database, so no one else's data is involved
+- [x] Every page is static, so a traffic spike doesn't run extra server code
+
+## Next steps and feedback wanted
+
+Are the topics enough, and does the retrospective template ask for too much?

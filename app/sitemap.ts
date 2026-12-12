@@ -18,6 +18,7 @@
 
 import type { MetadataRoute } from "next";
 import { source } from "@/lib/source";
+import { getWorkSummaries } from "@/lib/works-source";
 import leaderboard from "@/generated/site-leaderboard.json";
 import { SITE_URL } from "@/lib/site-url";
 import { routing, type Locale } from "@/i18n/routing";
@@ -70,6 +71,28 @@ export default function sitemap(): MetadataRoute.Sitemap {
         priority: 0.6,
       }),
     );
+
+    entries.push(
+      buildLocaleEntry({
+        pathname: "/works",
+        currentLocale: locale,
+        changeFrequency: "weekly",
+        priority: 0.6,
+      }),
+    );
+
+    for (const work of getWorkSummaries(locale)) {
+      if (work.sample) continue;
+      entries.push(
+        buildLocaleEntry({
+          pathname: `/works/${work.slug}`,
+          currentLocale: locale,
+          changeFrequency: "monthly",
+          priority: 0.5,
+          lastModified: new Date(work.date),
+        }),
+      );
+    }
 
     entries.push(
       buildLocaleEntry({
