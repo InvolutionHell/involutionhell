@@ -500,13 +500,6 @@
     "switchGithub": "Switch GitHub account (opens GitHub logout in new tab)",
     "signOut": "Sign out"
   },
-  "docReading": {
-    "minutes": "{minutes} min read",
-    "updated": "Last updated",
-    "unknown": "No recorded human edits",
-    "previous": "Previous",
-    "next": "Next"
-  },
   "docHistory": {
     "heading": "Recent Updates",
     "empty": "No history yet",
@@ -519,6 +512,13 @@
       "monthsAgo": "{n}mo ago",
       "yearsAgo": "{n}y ago"
     }
+  },
+  "docReading": {
+    "minutes": "{minutes} min read",
+    "updated": "Last updated",
+    "unknown": "No recorded human edits",
+    "previous": "Previous",
+    "next": "Next"
   },
   "docShare": {
     "ariaLabel": "Copy page link",

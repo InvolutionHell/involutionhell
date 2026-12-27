@@ -123,7 +123,7 @@ export default async function DocPage({ params }: Param) {
     getDocContributorsByPath(page.file.path) ||
     getDocContributorsByDocId(docIdFromPage);
   const Mdx = page.data.body;
-  const t = await getTranslations({ locale, namespace: "docReading" });
+  const t = await getTranslations("docReading");
   const updatedAt = getDocUpdatedAt(page.path);
   const { previous, next } = findNeighbour(
     source.getPageTree(locale),
