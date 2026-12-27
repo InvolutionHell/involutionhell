@@ -10,6 +10,7 @@ export type DateLike = string | number | Date | undefined | null;
  * 包含 Fumadocs 自动生成的字段以及常见的前置元数据 (frontmatter)。
  */
 export interface PageData {
+  readingMinutes?: number;
   title?: string;
   description?: string;
   date?: DateLike;

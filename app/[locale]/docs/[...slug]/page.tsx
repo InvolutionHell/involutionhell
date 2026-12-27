@@ -2,10 +2,12 @@ import { source } from "@/lib/source";
 import { safeJsonLdString } from "@/lib/json-ld";
 import { SITE_URL } from "@/lib/site-url";
 import { ensureSeoDescription } from "@/lib/seo-description";
+import { getDocUpdatedAt } from "@/lib/doc-updates";
+import { findNeighbour } from "fumadocs-core/server";
 import { DocsPage, DocsBody } from "fumadocs-ui/page";
 import { notFound, permanentRedirect } from "next/navigation";
 import type { Metadata } from "next";
-import { setRequestLocale } from "next-intl/server";
+import { getTranslations, setRequestLocale } from "next-intl/server";
 import { hasLocale } from "next-intl";
 import { getMDXComponents } from "@/mdx-components";
 import { GiscusComments } from "@/app/components/GiscusComments";
@@ -121,6 +123,15 @@ export default async function DocPage({ params }: Param) {
     getDocContributorsByPath(page.file.path) ||
     getDocContributorsByDocId(docIdFromPage);
   const Mdx = page.data.body;
+  const t = await getTranslations({ locale, namespace: "docReading" });
+  const updatedAt = getDocUpdatedAt(page.path);
+  const { previous, next } = findNeighbour(
+    source.getPageTree(locale),
+    page.url,
+    {
+      separateRoot: false,
+    },
+  );
 
   // SEO 结构化数据：URL 含 locale 前缀
   const slugPath = (slug ?? []).join("/");
@@ -144,6 +155,7 @@ export default async function DocPage({ params }: Param) {
     "@context": "https://schema.org",
     "@type": "TechArticle",
     headline: page.data.title,
+    dateModified: updatedAt,
     description: articleDescription,
     url: docUrl,
     inLanguage: locale === "en" ? "en-US" : "zh-CN",
@@ -186,12 +198,43 @@ export default async function DocPage({ params }: Param) {
         // eslint-disable-next-line react/no-danger
         dangerouslySetInnerHTML={{ __html: safeJsonLdString(breadcrumbJsonLd) }}
       />
-      <DocsPage toc={page.data.toc}>
+      <DocsPage
+        toc={page.data.toc}
+        footer={{
+          items: {
+            previous: previous && {
+              name: previous.name,
+              url: previous.url,
+              description: t("previous"),
+            },
+            next: next && {
+              name: next.name,
+              url: next.url,
+              description: t("next"),
+            },
+          },
+        }}
+      >
         <DocsBody>
           <div className="mb-6 flex flex-col gap-3 border-b border-border pb-6 md:mb-8 md:flex-row md:items-start md:justify-between">
-            <h1 className="text-3xl font-extrabold tracking-tight md:text-4xl">
-              {page.data.title}
-            </h1>
+            <div>
+              <h1 className="text-3xl font-extrabold tracking-tight md:text-4xl">
+                {page.data.title}
+              </h1>
+              <div className="not-prose mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
+                {data.readingMinutes && (
+                  <span>{t("minutes", { minutes: data.readingMinutes })}</span>
+                )}
+                {updatedAt ? (
+                  <span>
+                    {t("updated")}{" "}
+                    <time dateTime={updatedAt}>{updatedAt.slice(0, 10)}</time>
+                  </span>
+                ) : (
+                  <span>{t("unknown")}</span>
+                )}
+              </div>
+            </div>
             <div className="flex items-center gap-2">
               <DocShareButton />
               <EditOnGithub href={editUrl} />
