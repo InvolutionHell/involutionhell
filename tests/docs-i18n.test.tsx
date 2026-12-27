@@ -14,7 +14,11 @@ import en from "@/messages/en.json";
 // 只替换 MDX 编译产物，保留 lib/source 的真实 loader、语言回退和 slug 转换。
 vi.mock("@/.source", () => {
   function doc(path: string, title: string, data = {}) {
-    return { type: "page", path, data: { title, body: () => title, ...data } };
+    return {
+      type: "page",
+      path,
+      data: { title, body: () => title, toc: [], ...data },
+    };
   }
   const files = [
     doc("guide/intro.mdx", "中文原文", { docId: " intro-id " }),
