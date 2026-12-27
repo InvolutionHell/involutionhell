@@ -43,6 +43,16 @@ export function buildDocsNewUrl(relativeDir: string, params: URLSearchParams) {
   return `${REPO_BASE_URL}/new/${DEFAULT_BRANCH}/${encodedDir}${suffix}`;
 }
 
+export function normalizeDocsPullRequestUrl(value: string | null) {
+  if (!value) return null;
+  const prefix = `${REPO_BASE_URL}/pull/`;
+  const url = value.trim();
+  if (!url.toLowerCase().startsWith(prefix.toLowerCase())) return null;
+
+  const match = /^([1-9]\d*)\/?(?:[?#].*)?$/.exec(url.slice(prefix.length));
+  return match ? `${prefix}${match[1]}` : null;
+}
+
 // 帮助预览完整 docs 路径（未编码）
 export function normalizeDocsPath(relative: string) {
   return joinPath(DOCS_BASE, relative);

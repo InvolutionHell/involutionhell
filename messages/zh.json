@@ -196,7 +196,7 @@
   },
   "editor": {
     "pageTitle": "写篇文章",
-    "pageSubtitle": "写完直接发布，想进知识库再一键投稿。",
+    "pageSubtitle": "写完直接发布，之后可通过 GitHub 向知识库投稿。",
     "backHome": "返回首页",
     "contentHeading": "文章内容",
     "stats": "{characters} 字符 · {images} 张图片",
@@ -210,7 +210,7 @@
     "tips": {
       "imageUpload": "图片粘贴后自动上传到 CDN，发布时无需额外处理",
       "publishImmediately": "发布即可见，链接可直接分享，不等 review",
-      "promoteToDocs": "想进知识库？发布后点「收录进知识库」一键投稿"
+      "promoteToDocs": "发布后点「收录进知识库」，在 GitHub 创建 PR 后回来保存链接。"
     },
     "defaultMarkdown": "# 开始写作...\n\n在这里输入你的 Markdown 内容。\n\n支持粘贴图片！",
     "autoSlug": "发布后 slug 由标题自动生成",
@@ -228,6 +228,18 @@
       "unknownError": "未知错误"
     }
   },
+  "postPromotion": {
+    "submit": "收录进知识库",
+    "cancel": "取消",
+    "openGithub": "确认，打开 GitHub",
+    "prLabel": "在 GitHub 创建 PR 后，粘贴链接以记录投稿",
+    "save": "保存 PR 链接",
+    "saving": "保存中…",
+    "invalidUrl": "请填写本仓库的 GitHub PR 链接",
+    "saveFailed": "保存失败，请稍后重试",
+    "view": "查看投稿 PR",
+    "resubmit": "重新投稿"
+  },
   "contribute": {
     "button": "投稿",
     "dialog": {
@@ -235,6 +247,7 @@
       "description": "选择栏目（单选、可搜索；一级仅用于展开），或在一级下新建二级子栏目，然后跳转到 GitHub 新建文章。",
       "selectLabel": "选择栏目",
       "selectPlaceholder": "请选择（可搜索）",
+      "createSubdir": "在「{name}」下新建二级子栏目…",
       "subdirLabel": "新建二级子栏目名称",
       "subdirPathPrefix": "将创建路径：",
       "subdirEmpty": "<未填写>",

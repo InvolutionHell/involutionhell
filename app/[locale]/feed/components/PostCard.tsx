@@ -23,12 +23,6 @@ export function PostCard({ post, showAuthor = false }: PostCardProps) {
 
   return (
     <li className="relative border border-[var(--foreground)] hover:border-[#CC0000] transition-colors group">
-      {/* 已收录角标：绝对定位右上角，不占内容流 */}
-      {post.promoted && (
-        <span className="absolute top-0 right-0 font-mono text-[9px] uppercase tracking-widest bg-[var(--foreground)] text-[var(--background)] px-2 py-1 z-10">
-          已收录 /docs
-        </span>
-      )}
       <Link href={href} className="block flex flex-col h-full">
         {/* 封面图：有 coverUrl 时展示 16:9，无则跳过不留空白 */}
         {post.coverUrl && (

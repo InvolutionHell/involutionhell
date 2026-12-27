@@ -196,7 +196,7 @@
   },
   "editor": {
     "pageTitle": "Write an Article",
-    "pageSubtitle": "Publish directly, then submit to the knowledge base with one click if you wish.",
+    "pageSubtitle": "Publish directly, then submit to the knowledge base on GitHub if you wish.",
     "backHome": "Back to Home",
     "contentHeading": "Article Content",
     "stats": "{characters} characters · {images} images",
@@ -210,7 +210,7 @@
     "tips": {
       "imageUpload": "Pasted images are uploaded to the CDN automatically; no extra work is needed when publishing.",
       "publishImmediately": "Published articles are visible immediately and can be shared directly without review.",
-      "promoteToDocs": "Want to add it to the knowledge base? Submit it after publishing with one click."
+      "promoteToDocs": "To submit your published article to the knowledge base, create a pull request on GitHub and save its link on the article page."
     },
     "defaultMarkdown": "# Start writing...\n\nWrite your Markdown content here.\n\nYou can paste images!",
     "autoSlug": "After publication, the slug is generated automatically from the title.",
@@ -228,6 +228,18 @@
       "unknownError": "Unknown error"
     }
   },
+  "postPromotion": {
+    "submit": "Submit to the knowledge base",
+    "cancel": "Cancel",
+    "openGithub": "Open GitHub",
+    "prLabel": "After creating a pull request on GitHub, paste its link here.",
+    "save": "Save PR link",
+    "saving": "Saving…",
+    "invalidUrl": "Enter a GitHub pull request link for this repository.",
+    "saveFailed": "Could not save the link. Please try again.",
+    "view": "View pull request",
+    "resubmit": "Resubmit"
+  },
   "contribute": {
     "button": "Submit Contribution",
     "dialog": {
@@ -235,6 +247,7 @@
       "description": "Select a section (single-select, searchable; top-level is for navigation only), or create a new sub-section, then jump to GitHub to create your article.",
       "selectLabel": "Select Section",
       "selectPlaceholder": "Search or select...",
+      "createSubdir": "Create a sub-section under {name}…",
       "subdirLabel": "New sub-section name",
       "subdirPathPrefix": "Path will be: ",
       "subdirEmpty": "<empty>",
