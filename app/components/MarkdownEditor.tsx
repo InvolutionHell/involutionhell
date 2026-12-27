@@ -28,6 +28,7 @@ interface MarkdownEditorProps {
 }
 
 export interface MarkdownEditorHandle {
+  getMarkdown: () => string | undefined;
   getImages: () => Map<string, File>;
   removeUnreferencedImages: (markdown: string) => number;
   clearImages: () => void;
@@ -46,12 +47,14 @@ export const MarkdownEditor = forwardRef<
   MarkdownEditorProps
 >(function MarkdownEditor({ onImagesChange, defaultMarkdown }, ref) {
   const editorRef = useRef<HTMLDivElement>(null);
+  const crepeRef = useRef<Crepe | null>(null);
   const { appendFile, cleanupUnreferenced, clearAll, getSnapshot } =
     useImageBuffer(onImagesChange);
 
   useImperativeHandle(
     ref,
     () => ({
+      getMarkdown: () => crepeRef.current?.getMarkdown(),
       getImages: () => getSnapshot(),
       removeUnreferencedImages: (currentMarkdown: string) =>
         cleanupUnreferenced(currentMarkdown),
@@ -149,6 +152,7 @@ export const MarkdownEditor = forwardRef<
         };
         crepe.on((listener) => listener.updated(() => syncMarkdown?.()));
 
+        crepeRef.current = crepe;
         return crepe;
       } catch (error) {
         console.error("编辑器初始化失败:", error);
@@ -159,6 +163,7 @@ export const MarkdownEditor = forwardRef<
 
     return () => {
       disposed = true;
+      crepeRef.current = null;
       // Milkdown 的 updated 有防抖，软导航卸载时先同步最后一次输入。
       syncMarkdown?.();
       syncMarkdown = undefined;

@@ -128,16 +128,18 @@ export function EditorPageClient({ user }: EditorPageClientProps) {
         if (normalized !== filename) setFilename(normalized);
       }
 
-      let finalMarkdown = markdown;
       const articleSlug = rawSlug || "draft";
 
       const editorHandle = editorRef.current;
-      if (!editorHandle) {
+      // updated 有防抖，清理图片和发布必须使用点击时的同一份正文。
+      const currentMarkdown = editorHandle?.getMarkdown();
+      if (!editorHandle || currentMarkdown === undefined) {
         throw new Error(t("errors.editorNotReady"));
       }
 
-      // 清理编辑器中未被 Markdown 正文引用的孤儿图片
-      const removedImages = editorHandle.removeUnreferencedImages(markdown);
+      let finalMarkdown = currentMarkdown;
+      const removedImages =
+        editorHandle.removeUnreferencedImages(currentMarkdown);
       if (removedImages > 0) {
         console.log(`已清理 ${removedImages} 个未引用的图片`);
       }
