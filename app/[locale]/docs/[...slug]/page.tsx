@@ -1,6 +1,6 @@
-import { formatDocsToc } from "@/lib/docs-toc";
 import { source } from "@/lib/source";
 import { safeJsonLdString } from "@/lib/json-ld";
+import { formatDocsToc } from "@/lib/docs-toc";
 import { SITE_URL } from "@/lib/site-url";
 import { ensureSeoDescription } from "@/lib/seo-description";
 import { DocsPage, DocsBody } from "fumadocs-ui/page";
