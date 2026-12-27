@@ -1,3 +1,4 @@
+import { formatDocsToc } from "@/lib/docs-toc";
 import { source } from "@/lib/source";
 import { safeJsonLdString } from "@/lib/json-ld";
 import { SITE_URL } from "@/lib/site-url";
@@ -186,7 +187,7 @@ export default async function DocPage({ params }: Param) {
         // eslint-disable-next-line react/no-danger
         dangerouslySetInnerHTML={{ __html: safeJsonLdString(breadcrumbJsonLd) }}
       />
-      <DocsPage toc={page.data.toc}>
+      <DocsPage toc={formatDocsToc(page.data.toc)}>
         <DocsBody>
           <div className="mb-6 flex flex-col gap-3 border-b border-border pb-6 md:mb-8 md:flex-row md:items-start md:justify-between">
             <h1 className="text-3xl font-extrabold tracking-tight md:text-4xl">
