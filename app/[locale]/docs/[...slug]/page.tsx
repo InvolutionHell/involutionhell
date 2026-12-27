@@ -1,3 +1,4 @@
+import { docCardImage } from "@/lib/doc-card";
 import { source } from "@/lib/source";
 import { safeJsonLdString } from "@/lib/json-ld";
 import { SITE_URL } from "@/lib/site-url";
@@ -284,12 +285,14 @@ export async function generateMetadata({ params }: Param): Promise<Metadata> {
     locale,
   });
 
+  const image = docCardImage(locale, page.slugs, page.data.title);
   return {
     title: page.data.title,
     description: safeDescription,
     alternates: { canonical, languages: langs },
     openGraph: {
       type: "article",
+      images: [image],
       title: page.data.title,
       description: safeDescription,
       url: canonical,
@@ -297,6 +300,7 @@ export async function generateMetadata({ params }: Param): Promise<Metadata> {
     },
     twitter: {
       card: "summary_large_image",
+      images: [image],
       title: page.data.title,
       description: safeDescription,
     },
