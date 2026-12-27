@@ -1,0 +1,195 @@
+import Giscus from "@giscus/react";
+import { createTranslator, NextIntlClientProvider } from "next-intl";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import DocPage, {
+  generateMetadata,
+  generateStaticParams,
+} from "@/app/[locale]/docs/[...slug]/page";
+import sitemap from "@/app/sitemap";
+import { SITE_URL } from "@/lib/site-url";
+import { source } from "@/lib/source";
+import en from "@/messages/en.json";
+
+// 只替换 MDX 编译产物，保留 lib/source 的真实 loader、语言回退和 slug 转换。
+vi.mock("@/.source", () => {
+  function doc(path: string, title: string, data = {}) {
+    return { type: "page", path, data: { title, body: () => title, ...data } };
+  }
+  const files = [
+    doc("guide/intro.mdx", "中文原文", { docId: " intro-id " }),
+    doc("guide/both/index.mdx", "双语"),
+    doc("guide/both/index.en.mdx", "Translated"),
+    doc("guide/only.en.md", "English only"),
+    doc("guide/Counting Stars.en.md", "Counting Stars"),
+    doc("guide/draft.md", "已发布"),
+    doc("guide/draft.en.md", "Draft", { draft: true }),
+  ];
+  return {
+    docs: { toFumadocsSource: () => ({ files }) },
+    works: { toFumadocsSource: () => ({ files: [] }) },
+  };
+});
+
+vi.mock("next-intl/server", () => ({
+  setRequestLocale: vi.fn(),
+  getTranslations: async (namespace: "docs") =>
+    createTranslator({ locale: "en", messages: en, namespace }),
+}));
+vi.mock("fumadocs-ui/page", () => ({ DocsPage: "main", DocsBody: "article" }));
+vi.mock("@/mdx-components", () => ({ getMDXComponents: () => ({}) }));
+vi.mock("@/app/components/EditOnGithub", () => ({ EditOnGithub: () => null }));
+vi.mock("@/app/components/Contributors", () => ({ Contributors: () => null }));
+vi.mock("@/app/components/DocsAssistant", () => ({
+  DocsAssistant: () => null,
+}));
+vi.mock("@/app/components/LicenseNotice", () => ({
+  LicenseNotice: () => null,
+}));
+vi.mock("@/app/components/PageFeedback", () => ({ PageFeedback: () => null }));
+vi.mock("@/app/components/DocHistoryPanel", () => ({
+  DocHistoryPanel: () => null,
+}));
+vi.mock("@/app/components/DocShareButton", () => ({
+  DocShareButton: () => null,
+}));
+
+// 取挂载后的快照，验证实际传给 Giscus 的语言和讨论映射，不加载 iframe。
+vi.mock("react", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("react")>()),
+  useSyncExternalStore: (_subscribe: unknown, snapshot: () => boolean) =>
+    snapshot(),
+}));
+vi.mock("@/app/components/ThemeProvider", () => ({
+  useTheme: () => ({ theme: "dark" }),
+}));
+vi.mock("@giscus/react", () => ({ default: vi.fn(() => null) }));
+
+function props(locale: string, name: string) {
+  return { params: Promise.resolve({ locale, slug: ["guide", name] }) };
+}
+
+async function renderDoc(locale: string, name: string) {
+  const page = await DocPage(props(locale, name));
+  return renderToStaticMarkup(
+    <NextIntlClientProvider locale={locale} messages={{}}>
+      {page}
+    </NextIntlClientProvider>,
+  );
+}
+
+describe("文档语言回退", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubGlobal("fetch", vi.fn());
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("英文路由继续预渲染中文原文，顶部提示，评论仍用英文和原 docId", async () => {
+    const slug = ["guide", "intro"];
+    expect(source.getPage(slug, "en")).toMatchObject({
+      locale: "en",
+      path: "guide/intro.mdx",
+    });
+    expect(await generateStaticParams()).toContainEqual({ locale: "en", slug });
+    const html = await renderDoc("en", "intro");
+    expect(html).toContain("中文原文");
+    expect(html).toMatch(/role="note"[^>]*>[^<]*Chinese original.*<h1/);
+    expect(html).toContain('"inLanguage":"zh-CN"');
+    expect(vi.mocked(Giscus).mock.lastCall?.[0]).toMatchObject({
+      lang: "en",
+      mapping: "specific",
+      term: "intro-id",
+    });
+  });
+
+  it.each([
+    ["zh", "intro", "zh-CN", "specific", "intro-id"],
+    ["en", "both", "en", "pathname", undefined],
+  ] as const)(
+    "%s/%s 无回退提示且保留评论映射",
+    async (locale, name, lang, mapping, term) => {
+      const html = await renderDoc(locale, name);
+      expect(html).not.toContain('role="note"');
+      expect(vi.mocked(Giscus).mock.lastCall?.[0]).toMatchObject({
+        lang,
+        mapping,
+        term,
+      });
+    },
+  );
+
+  it.each(["zh", "en"])(
+    "原文和回退页都只声明中文版本（%s）",
+    async (locale) => {
+      const metadata = await generateMetadata(props(locale, "intro"));
+      expect(metadata.alternates).toEqual({
+        canonical: "/zh/docs/guide/intro",
+        languages: {
+          "zh-CN": "/zh/docs/guide/intro",
+          "x-default": "/zh/docs/guide/intro",
+        },
+      });
+      expect(metadata.openGraph?.locale).toBe("zh_CN");
+    },
+  );
+
+  it("双语文档保留互链，只有英文的文档不会链接到不存在的中文页", async () => {
+    for (const locale of ["zh", "en"]) {
+      const metadata = await generateMetadata(props(locale, "both"));
+      expect(metadata.alternates).toEqual({
+        canonical: `/${locale}/docs/guide/both`,
+        languages: {
+          "zh-CN": "/zh/docs/guide/both",
+          "en-US": "/en/docs/guide/both",
+          "x-default": "/zh/docs/guide/both",
+        },
+      });
+    }
+    const only = await generateMetadata(props("en", "only"));
+    expect(only.alternates).toEqual({
+      canonical: "/en/docs/guide/only",
+      languages: {
+        "en-US": "/en/docs/guide/only",
+        "x-default": "/en/docs/guide/only",
+      },
+    });
+  });
+
+  it("英文文件名中的空格在 metadata 和 sitemap 中只编码一次", async () => {
+    const path = "/en/docs/guide/Counting%20Stars";
+    const metadata = await generateMetadata(props("en", "Counting%20Stars"));
+    expect(metadata.alternates?.canonical).toBe(path);
+    expect(metadata.alternates?.languages?.["en-US"]).toBe(path);
+    expect(sitemap()).toContainEqual(
+      expect.objectContaining({ url: SITE_URL + path }),
+    );
+  });
+
+  it("sitemap 的条目和语言链接都只列真实发布的版本", () => {
+    const entries = sitemap();
+    const languages = (path: string) =>
+      entries.find((entry) => entry.url === SITE_URL + path)?.alternates
+        ?.languages;
+    for (const name of ["intro", "draft"]) {
+      expect(
+        entries.some(
+          (entry) => entry.url === `${SITE_URL}/en/docs/guide/${name}`,
+        ),
+      ).toBe(false);
+      expect(languages(`/zh/docs/guide/${name}`)).toEqual({
+        "zh-CN": `${SITE_URL}/zh/docs/guide/${name}`,
+      });
+    }
+    for (const locale of ["zh", "en"]) {
+      expect(languages(`/${locale}/docs/guide/both`)).toEqual({
+        "zh-CN": `${SITE_URL}/zh/docs/guide/both`,
+        "en-US": `${SITE_URL}/en/docs/guide/both`,
+      });
+    }
+    expect(languages("/en/docs/guide/only")).toEqual({
+      "en-US": `${SITE_URL}/en/docs/guide/only`,
+    });
+    expect(languages("/zh/rank")?.["en-US"]).toBe(`${SITE_URL}/en/rank`);
+  });
+});

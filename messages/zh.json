@@ -500,6 +500,9 @@
     "switchGithub": "切换 GitHub 账号（将在新标签页登出 GitHub）",
     "signOut": "Sign out"
   },
+  "docs": {
+    "translationFallback": "这篇文章尚未翻译，当前显示的是中文原文。"
+  },
   "docHistory": {
     "heading": "最近更新",
     "empty": "暂无更新记录",

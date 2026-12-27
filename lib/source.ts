@@ -1,6 +1,8 @@
 import { docs } from "@/.source";
 import { loader, getSlugs } from "fumadocs-core/source";
 import { defineI18n } from "fumadocs-core/i18n";
+import { routing, type Locale } from "@/i18n/routing";
+import { isDraftOrHidden } from "./doc-entry";
 import { convertSlugToPinyin } from "./leetcode-slug";
 
 /**
@@ -53,3 +55,15 @@ export const source = loader({
     },
   ],
 });
+
+// 回退时 page.locale 仍是请求语言，只有 path 保留了 dot parser 的原文件名。
+export function getDocLocale(path: string): Locale {
+  return /\.en\.mdx?$/.test(path) ? "en" : "zh";
+}
+
+export function getPublishedDocLocales(slugs: string[]) {
+  return routing.locales.filter((locale) => {
+    const page = source.getPage(slugs, locale);
+    return page && getDocLocale(page.path) === locale && !isDraftOrHidden(page);
+  });
+}

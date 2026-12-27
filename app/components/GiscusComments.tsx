@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useLocale } from "next-intl";
 import Giscus from "@giscus/react";
 import { useTheme } from "./ThemeProvider";
 
@@ -14,6 +15,7 @@ interface GiscusCommentsProps {
 const emptySubscribe = () => () => {};
 
 export function GiscusComments({ className, docId }: GiscusCommentsProps) {
+  const locale = useLocale();
   const { theme } = useTheme();
   const normalizedDocId = typeof docId === "string" ? docId.trim() : "";
   const useSpecificMapping = normalizedDocId.length > 0;
@@ -68,7 +70,7 @@ export function GiscusComments({ className, docId }: GiscusCommentsProps) {
         emitMetadata="0"
         inputPosition="top"
         theme={resolvedTheme}
-        lang="zh-CN"
+        lang={locale === "en" ? "en" : "zh-CN"}
         loading="lazy"
       />
     </div>

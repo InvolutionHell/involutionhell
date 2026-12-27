@@ -500,6 +500,9 @@
     "switchGithub": "Switch GitHub account (opens GitHub logout in new tab)",
     "signOut": "Sign out"
   },
+  "docs": {
+    "translationFallback": "This article hasn’t been translated yet. You’re reading the Chinese original."
+  },
   "docHistory": {
     "heading": "Recent Updates",
     "empty": "No history yet",
