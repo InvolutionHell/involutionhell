@@ -1,7 +1,7 @@
-import { docCardImage } from "@/lib/doc-card";
 import { source } from "@/lib/source";
 import { safeJsonLdString } from "@/lib/json-ld";
 import { SITE_URL } from "@/lib/site-url";
+import { docCardImage } from "@/lib/doc-card";
 import { ensureSeoDescription } from "@/lib/seo-description";
 import { DocsPage, DocsBody } from "fumadocs-ui/page";
 import { notFound, permanentRedirect } from "next/navigation";
