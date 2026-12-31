@@ -35,6 +35,7 @@
     "@giscus/react": "^3.1.0",
     "@milkdown/crepe": "^7.17.1",
     "@milkdown/kit": "^7.17.1",
+    "@modelcontextprotocol/server": "2.6.0",
     "@orama/orama": "^3.1.14",
     "@orama/tokenizers": "^3.1.14",
     "@prisma/adapter-pg": "^7.10.1",
@@ -65,6 +66,7 @@
     "fumadocs-mdx": "^11.10.1",
     "fumadocs-ui": "15.7.13",
     "lucide-react": "^0.544.0",
+    "mcp-handler": "2.6.0",
     "motion": "^12.23.16",
     "next": "16.4.5",
     "next-intl": "^4.9.2",
@@ -83,6 +85,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.38.0",
+    "@modelcontextprotocol/client": "2.6.0",
     "@paralleldrive/cuid2": "^2.2.2",
     "@tailwindcss/postcss": "^4.1.13",
     "@types/mdast": "^4.0.4",

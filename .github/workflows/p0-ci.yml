@@ -112,8 +112,8 @@ jobs:
             node scripts/verify-doc-cards.mjs
           fi
 
-      - name: 启动本地生产构建并核验响应头、会话和服务端重试
-        timeout-minutes: 5
+      - name: 启动本地生产构建并核验响应头、会话、服务端重试和匿名搜索
+        timeout-minutes: 8
         env:
           IH_EXPECTED_REVISION: ${{ github.sha }}
         run: |
@@ -131,3 +131,5 @@ jobs:
           timeout 45s node scripts/verify-browser-session.mjs "$origin"
           # 会话测试释放回环地址后，统计实际到达后端的只读请求，验证恢复和持续失败。
           timeout 45s node scripts/verify-ssr-retries.mjs "$origin"
+          # 通过正式 HTTP 路由验证双协议握手、来源限制和唯一的只读工具。
+          timeout 170s node scripts/verify-mcp.mjs "$origin"

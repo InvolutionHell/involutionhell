@@ -21,10 +21,41 @@
     "nav": {
       "docs": "文档",
       "rank": "排行榜",
+      "mcp": "MCP",
       "community": "社区",
       "feed": "分享墙",
       "works": "作品",
       "contact": "联系"
+    }
+  },
+  "mcpConnect": {
+    "eyebrow": "Model Context Protocol · Setup",
+    "title": "MCP 连接",
+    "intro": "在 AI 客户端中搜索 Involution Hell 的中英文公开文档。选择客户端，复制对应的命令或配置即可。",
+    "privacy": "此连接只读，无需登录。请勿在配置中填写任何账号凭据。",
+    "copy": {
+      "copy": "复制",
+      "copied": "已复制",
+      "failed": "复制失败"
+    },
+    "clients": {
+      "label": "选择客户端",
+      "claude-code": "Claude Code",
+      "codex": "Codex CLI",
+      "opencode": "OpenCode",
+      "gemini": "Gemini CLI",
+      "cursor": "Cursor",
+      "vscode": "VS Code (Copilot)",
+      "claude-ai": "claude.ai（网页）",
+      "chatgpt": "ChatGPT（网页，developer mode）"
+    },
+    "blocks": {
+      "cli": "CLI 命令",
+      "config": "配置文件"
+    },
+    "messages": {
+      "claudeAiSteps": "设置 → Connectors → Add custom connector → 粘贴 {url}。",
+      "chatgptSteps": "开启 Developer mode → Settings → Connectors → Create → 填入 {url}。"
     }
   },
   "hero": {
