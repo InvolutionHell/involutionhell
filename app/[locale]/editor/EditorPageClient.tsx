@@ -7,7 +7,7 @@ import {
   type MarkdownEditorHandle,
 } from "@/app/components/MarkdownEditor";
 import { Button } from "@/app/components/ui/button";
-import { useCallback, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
@@ -41,13 +41,17 @@ export function EditorPageClient({ user }: EditorPageClientProps) {
   const router = useRouter();
   const t = useTranslations("editor");
   const [isPublishing, setIsPublishing] = useState(false);
-  const [imageCount, setImageCount] = useState(0);
   const editorRef = useRef<MarkdownEditorHandle | null>(null);
-  const { title, description, tags, filename, markdown, setFilename } =
-    useEditorStore();
-  const handleImageCountChange = useCallback((count: number) => {
-    setImageCount(count);
-  }, []);
+  const {
+    draftId,
+    title,
+    description,
+    tags,
+    filename,
+    markdown,
+    imageUrls,
+    setFilename,
+  } = useEditorStore();
   const previewSlug = filename
     ? stripMarkdownExtension(normalizeMarkdownFilename(filename))
     : "";
@@ -57,6 +61,7 @@ export function EditorPageClient({ user }: EditorPageClientProps) {
     blobUrl: string,
     file: File,
     articleSlug: string,
+    token: string,
   ): Promise<{ blobUrl: string; publicUrl: string }> => {
     // 规范化 Content-Type：只取主 MIME（分号前）+ trim + 小写。
     // 服务端预签名 URL 绑的是规范化后的 ContentType，客户端 PUT 时必须 byte-exact 一致，
@@ -66,7 +71,6 @@ export function EditorPageClient({ user }: EditorPageClientProps) {
       throw new Error(t("errors.imageType", { filename: file.name }));
     }
 
-    const token = localStorage.getItem("satoken") ?? "";
     const response = await fetch("/api/upload", {
       method: "POST",
       headers: {
@@ -105,6 +109,11 @@ export function EditorPageClient({ user }: EditorPageClientProps) {
   };
 
   const handlePublish = async () => {
+    const isCurrentDraft = () => {
+      const current = useEditorStore.getState();
+      return current.draftId === draftId && current.ownerId === user.id;
+    };
+    if (!isCurrentDraft()) return;
     setIsPublishing(true);
 
     try {
@@ -130,37 +139,35 @@ export function EditorPageClient({ user }: EditorPageClientProps) {
 
       const articleSlug = rawSlug || "draft";
 
-      const editorHandle = editorRef.current;
-      // updated 有防抖，清理图片和发布必须使用点击时的同一份正文。
-      const currentMarkdown = editorHandle?.getMarkdown();
-      if (!editorHandle || currentMarkdown === undefined) {
-        throw new Error(t("errors.editorNotReady"));
-      }
+      // updated 有防抖，图片和正文必须来自点击发布时的同一份快照。
+      const snapshot = editorRef.current?.getSnapshot();
+      if (!snapshot) throw new Error(t("errors.editorNotReady"));
+      const token = localStorage.getItem("satoken");
+      if (!token) throw new Error(t("errors.loginRequired"));
+      const stillPublishing = () =>
+        editorRef.current &&
+        isCurrentDraft() &&
+        localStorage.getItem("satoken") === token;
 
-      let finalMarkdown = currentMarkdown;
-      const removedImages =
-        editorHandle.removeUnreferencedImages(currentMarkdown);
-      if (removedImages > 0) {
-        console.log(`已清理 ${removedImages} 个未引用的图片`);
-      }
-
-      const imageEntries = Array.from(editorHandle.getImages().entries());
+      let finalMarkdown = snapshot.markdown;
+      const submitted = useEditorStore.getState();
+      const imageEntries = Array.from(snapshot.imageUrls, (url) => {
+        const file = submitted.images.get(url);
+        if (!file) throw new Error(t("errors.missingImage"));
+        return [url, file] as const;
+      });
 
       if (imageEntries.length > 0) {
         const uploadPromises = imageEntries.map(([blobUrl, file]) =>
-          uploadImage(blobUrl, file, articleSlug),
+          uploadImage(blobUrl, file, articleSlug, token),
         );
         const uploadResults = await Promise.all(uploadPromises);
+        if (!stillPublishing()) return;
 
         // 用 R2 公开 URL 替换 blob URL
         uploadResults.forEach(({ blobUrl, publicUrl }) => {
           finalMarkdown = finalMarkdown.replaceAll(blobUrl, publicUrl);
         });
-      }
-
-      const token = localStorage.getItem("satoken") ?? "";
-      if (!token) {
-        throw new Error(t("errors.loginRequired"));
       }
 
       const postRequest: PostRequest = {
@@ -178,7 +185,7 @@ export function EditorPageClient({ user }: EditorPageClientProps) {
         headers: {
           "Content-Type": "application/json",
           // rewrite 透传：后端 sa-token.token-name=satoken，需用 satoken 而非 x-satoken
-          ...(token ? { satoken: token } : {}),
+          satoken: token,
         },
         body: JSON.stringify(postRequest),
         signal: AbortSignal.timeout(30_000),
@@ -197,9 +204,23 @@ export function EditorPageClient({ user }: EditorPageClientProps) {
         throw new Error(body.message ?? t("errors.publishFailedRetry"));
       }
 
+      if (!stillPublishing()) return;
+      const latest = useEditorStore.getState();
+      // 只清空已经发出的那份草稿，保留等待响应时继续编辑的内容。
+      if (
+        editorRef.current?.getSnapshot()?.markdown === snapshot.markdown &&
+        latest.title === submitted.title &&
+        latest.description === submitted.description &&
+        latest.tags === submitted.tags &&
+        latest.images === submitted.images &&
+        latest.filename === submitted.filename
+      ) {
+        latest.reset(user.id);
+      }
       const { slug: finalSlug, authorUsername } = body.data;
       router.push(`/u/${authorUsername}/posts/${finalSlug}`);
     } catch (error) {
+      if (!isCurrentDraft()) return;
       console.error("发布失败:", error);
       alert(
         t("errors.publishFailed", {
@@ -237,12 +258,15 @@ export function EditorPageClient({ user }: EditorPageClientProps) {
           <div className="mb-2 flex items-center justify-between">
             <h2 className="text-lg font-semibold">{t("contentHeading")}</h2>
             <div className="text-sm text-muted-foreground">
-              {t("stats", { characters: markdown.length, images: imageCount })}
+              {t("stats", {
+                characters: markdown.length,
+                images: imageUrls.size,
+              })}
             </div>
           </div>
           <MarkdownEditor
+            key={draftId}
             ref={editorRef}
-            onImagesChange={handleImageCountChange}
             defaultMarkdown={t("defaultMarkdown")}
           />
         </div>
