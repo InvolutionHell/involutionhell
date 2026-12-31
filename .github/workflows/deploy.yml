@@ -2,7 +2,6 @@ name: Build Check
 
 permissions:
   contents: read
-  actions: write
 
 on:
   push:
@@ -18,18 +17,18 @@ jobs:
       CI: "true"
 
     steps:
-      - uses: actions/checkout@v4
-
-      # Enable corepack to ensure the exact pnpm version from package.json is used
-      - name: Enable Corepack
-        run: corepack enable
-
-      - uses: pnpm/action-setup@v4
-
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: 22
-          cache: pnpm
+          fetch-depth: 2
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+
+      - name: 启用项目指定的 pnpm
+        run: corepack enable
 
       # Verify pnpm version matches package.json packageManager field
       - name: Check pnpm version
@@ -57,23 +56,26 @@ jobs:
           echo "✅ Lockfile is consistent"
       - run: pnpm run lint
       - run: pnpm run lint:images
+      - run: pnpm exec next typegen
       - run: pnpm run typecheck
 
       # === IndexNow 提交（仅在 main 分支执行） ===
-      - name: Install jq (for JSON build)
-        if: github.ref == 'refs/heads/main'
-        run: sudo apt-get update && sudo apt-get install -y jq
-
       - name: Submit IndexNow (changed URLs)
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         env:
           SITE_ORIGIN: https://involutionhell.com
           INDEXNOW_API: https://involutionhell.com/api/indexnow
           INDEXNOW_API_TOKEN: ${{ secrets.INDEXNOW_API_TOKEN }}
         run: |
           set -euo pipefail
+          if [[ -z "${INDEXNOW_API_TOKEN//[[:space:]]/}" ]]; then
+            echo "::notice::未配置 INDEXNOW_API_TOKEN，跳过 IndexNow 提交。"
+            exit 0
+          fi
+          if ! command -v jq >/dev/null; then
+            sudo apt-get update && sudo apt-get install -y jq
+          fi
 
-          git fetch --depth=2 origin ${{ github.ref }} || true
           CHANGED="$(git diff --name-only HEAD~1 HEAD || true)"
           CHANGED_DOCS="$(echo "$CHANGED" | grep -E '^content/docs/.*\.(md|mdx)$' || true)"
 
@@ -132,15 +134,10 @@ jobs:
 
           JSON="$(jq -n --argjson arr "$(printf '%s\n' "${URLS[@]}" | jq -R . | jq -s .)" '{urlList: $arr}')"
 
-          AUTH_HEADER=()
-          if [ -n "${INDEXNOW_API_TOKEN:-}" ]; then
-            AUTH_HEADER=(-H "Authorization: Bearer ${INDEXNOW_API_TOKEN}")
-          fi
-
           echo "📡 Sending request to $INDEXNOW_API ..."
           RESPONSE=$(curl -sS -w "\nHTTP_STATUS=%{http_code}" -X POST "$INDEXNOW_API" \
             -H "Content-Type: application/json" \
-            "${AUTH_HEADER[@]}" \
+            -H "Authorization: Bearer ${INDEXNOW_API_TOKEN}" \
             -d "$JSON")
 
           BODY=$(echo "$RESPONSE" | sed -e 's/HTTP_STATUS=.*//g')
