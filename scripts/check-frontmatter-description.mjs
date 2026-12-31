@@ -34,38 +34,18 @@
  *   - 把 MIN_LENGTH 提到 100 字符（先保守 60 让老贡献者适应）
  */
 
+import { listPrDocPaths } from "./lib/pr-doc-paths.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { execSync } from "node:child_process";
 import matter from "gray-matter";
+import {
+  isDescriptionExempt,
+  MIN_DESCRIPTION_LENGTH as MIN_LENGTH,
+} from "../lib/docs-description.mjs";
 
 const ROOT = process.cwd();
 const DOCS_DIR = path.join(ROOT, "content", "docs");
-
-/**
- * 最短 description 字符数。
- * 60 是保守值：Bing 推荐 150-160，但严苛的话所有新 PR 会被拦。先 60 让贡献者适应。
- * Layer 1 代码兜底会进一步把太短的拼到 80+，所以最终用户看到的搜索摘要不会真的过短。
- */
-const MIN_LENGTH = 60;
-
-/**
- * 豁免路径前缀。这些目录下的 MDX 不强制写 description：
- *   - leetcode/: 96 个题解程序化导入，没人会手写；Layer 1 兜底已用 title+面包屑生成可用摘要
- */
-const EXEMPT_PATH_PREFIXES = ["content/docs/career/interview-prep/leetcode/"];
-
-/**
- * 豁免文件后缀。
- *   - _translated.md: 机翻产物，原文 description 不一定能直接译过来；豁免后等人工 review 时补
- */
-const EXEMPT_FILE_SUFFIXES = ["_translated.md", "_translated.mdx"];
-
-function isExempt(relPath) {
-  if (EXEMPT_PATH_PREFIXES.some((p) => relPath.startsWith(p))) return true;
-  if (EXEMPT_FILE_SUFFIXES.some((s) => relPath.endsWith(s))) return true;
-  return false;
-}
 
 /**
  * 解析 mdx 文件返回 { description, hasField }。
@@ -124,11 +104,10 @@ function listAllMdxFiles() {
 function listChangedMdxFiles() {
   const candidates = new Set();
 
-  /** 把 git 输出按行加进 candidates；只保留 content/docs 下的 mdx/md */
+  // Git 的 NUL 分隔输出不会给中文路径添加引号和八进制转义。
   const addLines = (raw) => {
     raw
-      .split("\n")
-      .map((l) => l.trim())
+      .split("\0")
       .filter(Boolean)
       .filter(
         (l) =>
@@ -138,36 +117,27 @@ function listChangedMdxFiles() {
       .forEach((l) => candidates.add(l));
   };
 
-  // Strategy 1: GitHub Actions PR 上下文
-  const baseRef = process.env.GITHUB_BASE_REF;
-  if (baseRef) {
-    try {
-      // 确保 base 分支引用本地可达（actions/checkout 默认浅克隆）
-      execSync(`git fetch origin ${baseRef} --depth=1`, { stdio: "ignore" });
-      const out = execSync(
-        `git diff --name-only --diff-filter=AM origin/${baseRef}...HEAD`,
-        { encoding: "utf-8" },
-      );
-      addLines(out);
-      return [...candidates];
-    } catch {
-      // 失败回退到本地策略
-    }
+  // CI 必须拿到真实差异，不能把取不到基线当作没有变更。
+  if (process.env.GITHUB_BASE_REF) {
+    return listPrDocPaths("AM");
   }
 
-  // Strategy 2: pre-commit 暂存区
+  // 预提交检查暂存区。
   try {
-    const staged = execSync("git diff --cached --name-only --diff-filter=AM", {
-      encoding: "utf-8",
-    });
+    const staged = execSync(
+      "git diff --cached --name-only -z --diff-filter=AM",
+      {
+        encoding: "utf-8",
+      },
+    );
     addLines(staged);
   } catch {
     /* 非 git 仓库或无 staged，忽略 */
   }
 
-  // Strategy 3: working tree vs HEAD（本地开发期跑脚本时看刚改未 stage 的文件）
+  // 本地开发时也检查尚未暂存的变更。
   try {
-    const wt = execSync("git diff --name-only --diff-filter=AM HEAD", {
+    const wt = execSync("git diff --name-only -z --diff-filter=AM HEAD", {
       encoding: "utf-8",
     });
     addLines(wt);
@@ -184,14 +154,6 @@ function emitError({ file, message, line = 1 }) {
     console.error(`::error file=${file},line=${line}::${message}`);
   } else {
     console.error(`  ✗ ${file}: ${message}`);
-  }
-}
-
-function emitWarning({ file, message }) {
-  if (process.env.GITHUB_ACTIONS) {
-    console.warn(`::warning file=${file}::${message}`);
-  } else {
-    console.warn(`  ⚠ ${file}: ${message}`);
   }
 }
 
@@ -225,7 +187,7 @@ function main() {
   };
 
   for (const rel of files) {
-    if (isExempt(rel)) {
+    if (isDescriptionExempt(rel)) {
       stats.exempt++;
       continue;
     }

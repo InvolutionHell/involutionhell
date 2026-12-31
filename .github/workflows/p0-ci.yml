@@ -1,0 +1,106 @@
+name: P0 CI
+
+on:
+  pull_request:
+  merge_group:
+    types: [checks_requested]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: p0-ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    # 分支保护使用这个固定检查名，不能为文档或配置改动跳过整个任务。
+    name: P0 CI
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      CI: "true"
+      HUSKY: "0"
+      NEXT_TELEMETRY_DISABLED: "1"
+      NODE_OPTIONS: --max-old-space-size=4096
+      RAYON_NUM_THREADS: "2"
+      # 构建使用仓库内的榜单快照，不访问生产接口。
+      BACKEND_URL: http://127.0.0.1:8080
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+
+      - name: 按锁文件安装并核对 pnpm 版本
+        run: |
+          corepack enable
+          node scripts/check-pnpm-version.mjs
+          pnpm install --frozen-lockfile
+          git diff --exit-code HEAD -- pnpm-lock.yaml
+
+      - name: 校验文档摘要、重定向和图片
+        env:
+          EVENT_BASE: ${{ github.event.merge_group.base_sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          # PR 检查脚本使用合并提交的第一父提交。其他事件给它提供仅存在于本机的基线。
+          if [[ "$GITHUB_EVENT_NAME" != pull_request ]]; then
+            if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+              EVENT_BASE=origin/main
+              if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+                EVENT_BASE=HEAD^1
+              fi
+            fi
+            export GITHUB_BASE_REF="ci-base-$GITHUB_RUN_ID"
+            git branch --no-track "$GITHUB_BASE_REF" "${EVENT_BASE:?缺少文档对比基线}"
+          fi
+          pnpm check:frontmatter
+          node scripts/check-doc-paths.mjs
+          pnpm lint:images
+
+      - name: 运行回归测试
+        run: pnpm test --maxWorkers=2
+
+      - name: 检查代码和类型
+        run: |
+          pnpm lint
+          pnpm exec next typegen
+          # Next 加载配置会异步重写 MDX 索引，类型检查前等待独立生成器完整写入。
+          pnpm exec fumadocs-mdx
+          test -s .source/index.ts
+          pnpm typecheck
+
+      - name: 构建当前提交
+        env:
+          IH_BUILD_SHA: ${{ github.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$IH_BUILD_SHA"
+          pnpm build
+          git diff --exit-code HEAD -- pnpm-lock.yaml
+
+      - name: 启动本地生产构建并核验响应头
+        timeout-minutes: 3
+        env:
+          IH_EXPECTED_REVISION: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          origin=http://127.0.0.1:3471
+          node node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port 3471 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true; wait "$server" 2>/dev/null || true' EXIT
+          curl --fail --silent --show-error --retry 25 --retry-connrefused \
+            --retry-delay 1 --max-time 3 --retry-max-time 45 "$origin/site.webmanifest" >/dev/null
+          kill -0 "$server"
+          timeout 90s node scripts/verify-security-headers.mjs "$origin"
+          # 用临时回环服务验证同源转发，不使用真实登录凭据。
+          timeout 45s node scripts/verify-browser-session.mjs "$origin"

@@ -14,7 +14,7 @@ import { useAuth } from "@/lib/use-auth";
  * 也就是说：只有管理员访问自己主页时才看得到这个按钮。其他角色（其他登录用户、
  * 匿名访客）一律 return null，连 DOM 都不存在。
  *
- * 用 client component 是因为依赖 useAuth（satoken 存在 localStorage，SSR 拿不到）。
+ * 在客户端通过 useAuth 核对当前用户。
  */
 
 interface Props {

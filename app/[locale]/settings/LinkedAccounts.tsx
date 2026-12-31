@@ -1,5 +1,6 @@
 "use client";
 
+import { useAccountForm, type AccountForm } from "@/lib/account-form";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { useSearchParams } from "next/navigation";
@@ -11,11 +12,6 @@ type LinkedIdentity = {
   linkedAt: string | null;
   lastLoginAt: string | null;
 };
-
-function getToken(): string | null {
-  if (typeof window === "undefined") return null;
-  return localStorage.getItem("satoken");
-}
 
 // 只是展示名。后端 /identities/providers 才是"有哪些登录方式"的真相源，
 // 这里查不到就回退显示原始 key，保证新接入的 provider 不会静默消失。
@@ -49,6 +45,13 @@ const BIND_ERROR_KEYS: Record<string, string> = {
  * （分叉），而分叉之后那个第三方身份就被新账号占住，本尊再也补绑不回来。
  */
 export function LinkedAccounts() {
+  const { form } = useAccountForm();
+  // 首次恢复 Cookie 或迁移旧令牌后才有标记。切换账号时卸载上一位用户的绑定列表。
+  if (!form) return null;
+  return <LinkedAccountsForm key={form.key} form={form} />;
+}
+
+function LinkedAccountsForm({ form }: { form: AccountForm }) {
   const t = useTranslations("settings.linked");
   const locale = useLocale();
   const [items, setItems] = useState<LinkedIdentity[] | null>(null);
@@ -69,23 +72,20 @@ export function LinkedAccounts() {
     : null;
 
   const load = useCallback(async () => {
-    const token = getToken();
-    if (!token) return;
     try {
       const [identities, providers] = await Promise.all([
-        fetch("/api/user-center/identities", { headers: { satoken: token } }),
-        fetch("/api/user-center/identities/providers", {
-          headers: { satoken: token },
-        }),
+        form.request("/api/user-center/identities"),
+        form.request("/api/user-center/identities/providers"),
       ]);
-      if (!identities.ok) throw new Error();
-      setItems((await identities.json()).data ?? []);
-      if (providers.ok) setSupported((await providers.json()).data ?? []);
+      if (!identities || !providers || !form.isCurrent()) return;
+      if (!identities.ok || !identities.body) throw new Error();
+      setItems(identities.body.data ?? []);
+      if (providers.ok) setSupported(providers.body?.data ?? []);
       setError(null);
     } catch {
-      setError(t("loadFail"));
+      if (form.isCurrent()) setError(t("loadFail"));
     }
-  }, [t]);
+  }, [form, t]);
 
   useEffect(() => {
     load();
@@ -93,14 +93,15 @@ export function LinkedAccounts() {
 
   // 必须 POST + satoken header 拿授权地址，不能是 <a href> GET：GET 可被别的站点直接触发
   async function connect(provider: string) {
-    const token = getToken();
-    if (!token) return;
+    if (!form.isCurrent()) return;
     setBusy(provider);
-    const res = await fetch(`/oauth/bind/${provider}`, {
-      method: "POST",
-      headers: { satoken: token },
-    }).catch(() => null);
-    const body = await res?.json().catch(() => null);
+    const res = await form
+      .request(`/oauth/bind/${encodeURIComponent(provider)}`, {
+        method: "POST",
+      })
+      .catch(() => null);
+    if (!form.isCurrent()) return;
+    const body = res?.body;
     if (res?.ok && typeof body?.data?.url === "string") {
       window.location.assign(body.data.url); // 不清 busy，跳走前不让再点
       return;
@@ -120,26 +121,28 @@ export function LinkedAccounts() {
   }
 
   async function unbind(provider: string) {
-    const token = getToken();
-    if (!token) return;
+    if (!form.isCurrent()) return;
     setBusy(provider);
     try {
-      const res = await fetch(`/api/user-center/identities/${provider}`, {
-        method: "DELETE",
-        headers: { satoken: token },
-      });
-      const body = await res.json();
-      if (!res.ok || body.success === false) {
+      const res = await form.request(
+        `/api/user-center/identities/${encodeURIComponent(provider)}`,
+        {
+          method: "DELETE",
+        },
+      );
+      if (!res) return;
+      const { body } = res;
+      if (!res.ok || !body || body.success === false) {
         // 后端把"最后一种登录方式不能解绑"等作为 400 + message 返回
-        setError(body.message ?? t("unbindFail"));
+        setError(body?.message ?? t("unbindFail"));
         return;
       }
       setItems(body.data ?? []);
       setError(null);
     } catch {
-      setError(t("unbindFail"));
+      if (form.isCurrent()) setError(t("unbindFail"));
     } finally {
-      setBusy(null);
+      if (form.isCurrent()) setBusy(null);
     }
   }
 

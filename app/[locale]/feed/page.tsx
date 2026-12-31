@@ -9,7 +9,10 @@
  */
 
 import type { Metadata } from "next";
-import { getTranslations } from "next-intl/server";
+import { getTranslations, setRequestLocale } from "next-intl/server";
+import { hasLocale } from "next-intl";
+import { notFound } from "next/navigation";
+import { routing } from "@/i18n/routing";
 import { Header } from "@/app/components/Header";
 import { Footer } from "@/app/components/Footer";
 import { Suspense } from "react";
@@ -25,15 +28,25 @@ import { ensureSeoDescription } from "@/lib/seo-description";
 
 export const revalidate = 120;
 
-export const metadata: Metadata = {
-  title: "社区分享墙 · Involution Hell",
-  description: ensureSeoDescription({
-    description: "群友精选好文，随手转发，沉淀有价值的信息流。",
-    title: "社区分享墙",
-    sectionPath: ["feed"],
-    locale: "zh",
-  }),
-};
+export async function generateMetadata({
+  params,
+}: Pick<FeedPageProps, "params">): Promise<Metadata> {
+  const { locale } = await params;
+  if (!hasLocale(routing.locales, locale)) notFound();
+  setRequestLocale(locale);
+  const t = await getTranslations({ locale, namespace: "feed" });
+  const title = t("title");
+  return {
+    title,
+    description: ensureSeoDescription({
+      description: t("subtitle"),
+      title,
+      sectionPath: ["feed"],
+      locale,
+    }),
+    alternates: { canonical: `/${locale}/feed` },
+  };
+}
 
 // 三次退避策略（镜像原 fetchLinks，防 Cloudflare 误判 bot 导致 SSR 崩溃）
 async function fetchLinks(category?: string): Promise<SharedLinkView[]> {
@@ -179,6 +192,7 @@ function sleep(ms: number): Promise<void> {
 }
 
 interface FeedPageProps {
+  params: Promise<{ locale: string }>;
   searchParams: Promise<{ tab?: string; category?: string }>;
 }
 

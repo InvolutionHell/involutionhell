@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { createMDX } from "fumadocs-mdx/next";
 import createNextIntlPlugin from "next-intl/plugin";
 import { withSentryConfig } from "@sentry/nextjs";
+import { getLegacyDocRedirects } from "./lib/legacy-doc-redirects.mjs";
 
 // Next.js 16 detects multi-lockfile environments by searching upward for
 // pnpm-lock.yaml / package-lock.json / yarn.lock. 当父目录意外有 lockfile
@@ -29,9 +30,16 @@ const withMDX = createMDX({
 });
 const withNextIntl = createNextIntlPlugin("./i18n/request.ts");
 
+function httpsOrigin(value) {
+  const url = URL.canParse(value) ? new URL(value) : null;
+  return url?.protocol === "https:" ? url.origin : "";
+}
+
 /** @type {import('next').NextConfig} */
 const config = {
   reactStrictMode: true,
+  // 自托管容器只复制独立运行包，开发环境与常规构建保留默认输出。
+  ...(process.env.IH_STANDALONE === "1" ? { output: "standalone" } : {}),
   // 强制锁定 turbopack 和 SSR file tracing 的根目录到 frontend/ 自己，
   // 避免上层意外 lockfile 把 root 推错（详见文件顶部注释）。
   turbopack: {
@@ -61,6 +69,8 @@ const config = {
     // 英语用户由站内 <LocaleToggle /> 切到 /en/docs/...，cookie 同步偏好。
     // source 保持不带 locale 形式（匹配老 URL）。
     return [
+      // Exact known broken language aliases, before the locale negotiation.
+      ...getLegacyDocRedirects(projectRoot),
       // ============= i18n 段化前的 .en/.zh locale 文件后缀 → 段化 canonical =============
       // 段化（2026-05）前 locale 是文件后缀（/docs/foo.en），段化后变成 URL 段前缀
       // （/en/docs/foo）。GSC 里仍存着上百条 .en/.zh 旧 URL（最大一类 404）。
@@ -354,7 +364,62 @@ const config = {
     ];
   },
   async headers() {
+    // 版本只取构建时的完整 Git 提交号，不将分支名或任意环境变量写入响应。
+    const revision =
+      process.env.IH_BUILD_SHA || process.env.VERCEL_GIT_COMMIT_SHA;
+    const reportOnlyCsp = [
+      "default-src 'self'",
+      "base-uri 'self'",
+      "object-src 'none'",
+      "frame-ancestors 'self'",
+      // Next.js 引导、主题初始化和 GA 都有内联脚本。
+      "script-src 'self' 'unsafe-inline' https://www.googletagmanager.com https://umami.involutionhell.com https://giscus.app",
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+      "font-src 'self' data: https://fonts.gstatic.com",
+      "frame-src 'self' https://giscus.app https://youtube.com https://*.youtube.com https://youtube-nocookie.com https://*.youtube-nocookie.com",
+      [
+        "img-src 'self' data: blob:",
+        ...config.images.remotePatterns.map(
+          ({ hostname }) => `https://${hostname}`,
+        ),
+        // 社区分享和审核页用原生图片展示微信封面，不经过 next/image。
+        "https://mmbiz.qpic.cn",
+        "https://github.com https://assets.leetcode.com https://assets.leetcode-cn.com",
+        "https://*.google-analytics.com https://*.googletagmanager.com",
+        httpsOrigin(process.env.R2_PUBLIC_URL),
+      ]
+        .filter(Boolean)
+        .join(" "),
+      [
+        "connect-src 'self' https://api.zotero.org https://*.r2.cloudflarestorage.com",
+        "https://umami.involutionhell.com https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com",
+        httpsOrigin(process.env.NEXT_PUBLIC_SENTRY_DSN),
+      ]
+        .filter(Boolean)
+        .join(" "),
+      // 保留报告组供浏览器本地观察，不注册 Reporting-Endpoints，不上传明细。
+      "report-to csp",
+    ].join("; ");
+
     return [
+      {
+        // 同名响应头以后匹配的规则为准，SSO 的 DENY 必须排在全站规则之后。
+        source: "/:path*",
+        headers: [
+          ...(revision && /^[0-9a-f]{40}$/i.test(revision)
+            ? [{ key: "X-IH-Revision", value: revision.toLowerCase() }]
+            : []),
+          { key: "X-Frame-Options", value: "SAMEORIGIN" },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          {
+            key: "Permissions-Policy",
+            value: "camera=(), microphone=(), geolocation=()",
+          },
+          { key: "Strict-Transport-Security", value: "max-age=31536000" },
+          { key: "Content-Security-Policy-Report-Only", value: reportOnlyCsp },
+        ],
+      },
       {
         // IH 通行证授权页不许被别的网站嵌进 iframe：防点击劫持骗已登录的访客点「继续」，
         // 替攻击者发起的登录签出授权码（见 lib/sso.ts、后端 SECURITY.md 的 INV-010）
