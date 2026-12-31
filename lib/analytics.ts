@@ -1,16 +1,7 @@
 "use client";
 
+import { getSessionMarker } from "@/lib/browser-session";
 import { useCallback } from "react";
-
-// 从 localStorage 安全读取 satoken。SSR 环境 / storage 禁用（Safari 隐私模式）均返回 null
-function getStoredToken(): string | null {
-  if (typeof window === "undefined") return null;
-  try {
-    return localStorage.getItem("satoken");
-  } catch {
-    return null;
-  }
-}
 
 /**
  * 向后端 /analytics/events 上报埋点事件。
@@ -27,13 +18,13 @@ export async function trackEvent(
   eventData?: Record<string, unknown>,
 ): Promise<void> {
   try {
-    const token = getStoredToken();
+    const marker = getSessionMarker();
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
     };
-    // 登录用户附带 satoken，后端用它解析 userId；匿名时不加 header，后端按 userId=null 记录
-    if (token) {
-      headers["satoken"] = token;
+    // 登录用户只附带会话标记，匿名访问不附带
+    if (marker) {
+      headers["satoken"] = marker;
     }
 
     await fetch("/analytics/events", {

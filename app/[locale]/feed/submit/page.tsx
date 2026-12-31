@@ -8,37 +8,36 @@
  * - 提交成功 toast 后跳转 /u/[userId]/shares（M8 负责实现，当前可能 404，可接受）
  */
 
+import { submitShareDraft, useShareDraft } from "@/lib/share-draft";
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useAuth } from "@/lib/use-auth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
 export default function SubmitPage() {
   const t = useTranslations("feed.submit");
-  const { user, status } = useAuth();
   const router = useRouter();
 
-  const [url, setUrl] = useState("");
-  const [recommendation, setRecommendation] = useState("");
+  const { user, status, form, draft, blocked, update } = useShareDraft();
+  const { url, recommendation } = draft;
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   /**
    * 登录态守卫：认证状态确认为未登录时跳登录页。
-   * status === "loading" 阶段不跳，避免误判（localStorage 读取有延迟）。
+   * status === "loading" 阶段不跳，避免误判（会话校验有延迟）。
    */
   useEffect(() => {
-    if (status === "unauthenticated") {
+    if (!blocked && status === "unauthenticated") {
       router.replace("/login?next=/feed/submit");
     }
-  }, [status, router]);
+  }, [blocked, status, router]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!url.trim()) return;
+    if (submitting || !url.trim()) return;
     setSubmitting(true);
     setError(null);
 
@@ -47,27 +46,22 @@ export default function SubmitPage() {
     const timer = setTimeout(() => ctrl.abort(), 15_000);
 
     try {
-      // satoken 从 localStorage 读取，随请求头发送（与其他需鉴权的接口一致）
-      const token =
-        typeof window !== "undefined" ? localStorage.getItem("satoken") : null;
+      const res = await submitShareDraft(form, draft, ctrl.signal);
+      if (
+        !res ||
+        !form?.isCurrent() ||
+        res.status === 401 ||
+        (res.status === 409 && !res.body?.message)
+      ) {
+        setError(t("accountChanged"));
+        return;
+      }
 
-      const res = await fetch("/api/community/links", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(token ? { satoken: token } : {}),
-        },
-        body: JSON.stringify({
-          url: url.trim(),
-          recommendation: recommendation.trim() || undefined,
-        }),
-        signal: ctrl.signal,
-      });
-
-      if (res.ok) {
+      if (res.ok && res.body?.success !== false) {
         // 提交成功：toast 反馈 + 跳用户分享列表页
         // 使用 alert 保持轻量（与 ReportButton 一致，无额外 toast provider 依赖）
         alert(t("successToast"));
+        if (!form.isCurrent()) return;
         // 路由 param 是 [username] 不是 id，必须用 user.username 而不是 user.id
         if (user?.username) {
           router.push(`/u/${user.username}/shares`);
@@ -76,13 +70,17 @@ export default function SubmitPage() {
         }
       } else {
         // 解析后端错误消息
-        const body = await res.json().catch(() => ({}));
+        const body = res.body ?? {};
         setError(
           (body as { message?: string }).message ??
             `提交失败（HTTP ${res.status}）`,
         );
       }
     } catch (e) {
+      if (!form?.isCurrent()) {
+        setError(t("accountChanged"));
+        return;
+      }
       if (e instanceof DOMException && e.name === "AbortError") {
         setError("请求超时（15 秒未响应），请稍后重试");
       } else {
@@ -106,7 +104,12 @@ export default function SubmitPage() {
     );
   }
 
-  // 未登录：等待 useEffect 跳转（渲染空内容避免闪烁）
+  if (blocked)
+    return (
+      <p role="alert" className="mx-auto max-w-xl pt-32 text-sm text-[#CC0000]">
+        {t("accountChanged")}
+      </p>
+    );
   if (status === "unauthenticated") {
     return null;
   }
@@ -139,7 +142,8 @@ export default function SubmitPage() {
               type="url"
               placeholder={t("urlPlaceholder")}
               value={url}
-              onChange={(e) => setUrl(e.target.value)}
+              readOnly={submitting}
+              onChange={(e) => update({ url: e.target.value })}
               required
               className="rounded-none border-[var(--foreground)] focus-visible:ring-0 focus-visible:border-[var(--foreground)] bg-[var(--background)] text-[var(--foreground)]"
             />
@@ -164,10 +168,11 @@ export default function SubmitPage() {
               className="w-full border border-[var(--foreground)] p-3 text-sm resize-none h-28 focus:outline-none focus:border-[var(--foreground)] bg-[var(--background)] text-[var(--foreground)] placeholder:text-neutral-400"
               placeholder={t("recommendationPlaceholder")}
               value={recommendation}
+              readOnly={submitting}
               onChange={(e) => {
                 // 限制最多 200 字
                 if (e.target.value.length <= 200) {
-                  setRecommendation(e.target.value);
+                  update({ recommendation: e.target.value });
                 }
               }}
               maxLength={200}

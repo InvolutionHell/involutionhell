@@ -152,14 +152,12 @@ export default function RootLayout({
         <link
           rel="alternate"
           type="application/rss+xml"
-          hrefLang="zh-CN"
           title="Involution Hell · 文档更新"
           href="/rss.xml"
         />
         <link
           rel="alternate"
           type="application/rss+xml"
-          hrefLang="en"
           title="Involution Hell · Documentation updates"
           href="/rss.en.xml"
         />

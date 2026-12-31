@@ -1,6 +1,5 @@
 // 用户偏好设置页（Server Component）
-// 登录态由客户端 SettingsForm 内部的 useAuth 处理：token 存在 localStorage，服务端无法读取，
-// 所以这里不做服务端鉴权，仅负责渲染页面壳。未登录 → 客户端 router.replace 到 /login?redirect=/settings。
+// 客户端通过 useAuth 核验会话，未登录时由 SettingsForm 跳转到登录页。
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { Header } from "@/app/components/Header";

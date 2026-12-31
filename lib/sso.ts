@@ -61,12 +61,12 @@ export function authorizePath(req: SsoRequest): string {
 // 失败一律返回 null，调用方不得退回去用 query 里的 redirect_uri。
 export async function requestSsoRedirect(
   req: SsoRequest,
-  token: string,
+  marker: string,
 ): Promise<string | null> {
   try {
     const res = await fetch("/oauth/sso/code", {
       method: "POST",
-      headers: { "Content-Type": "application/json", satoken: token },
+      headers: { "Content-Type": "application/json", satoken: marker },
       body: JSON.stringify({
         clientId: req.client_id,
         redirectUri: req.redirect_uri,

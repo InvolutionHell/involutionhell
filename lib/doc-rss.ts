@@ -3,9 +3,32 @@ import { join } from "node:path";
 import type { Locale } from "@/i18n/routing";
 import { docPathname, isDraftOrHidden } from "@/lib/doc-entry";
 import { SITE_URL } from "@/lib/site-url";
-import { source } from "@/lib/source";
+import { getDocLocale, source } from "@/lib/source";
+import type { DateLike } from "@/app/types/doc";
 
 const ITEM_LIMIT = 20;
+
+// 旧题解同时有日/月/年和年.月.日-时:分，不能让构建机的地区或时区决定顺序。
+function timestamp(value: DateLike) {
+  if (value == null) return NaN;
+  if (typeof value === "string") {
+    const dayFirst = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(value);
+    if (dayFirst) return Date.UTC(+dayFirst[3], +dayFirst[2] - 1, +dayFirst[1]);
+    const legacy =
+      /^(\d{4})[./](\d{1,2})[./](\d{1,2})(?:[ -](\d{1,2}):(\d{2}))?$/.exec(
+        value,
+      );
+    if (legacy)
+      return Date.UTC(
+        +legacy[1],
+        +legacy[2] - 1,
+        +legacy[3],
+        Number(legacy[4] ?? 0),
+        Number(legacy[5] ?? 0),
+      );
+  }
+  return new Date(value).getTime();
+}
 
 function escapeXml(text: string) {
   return text
@@ -28,19 +51,24 @@ export function docRss(locale: Locale) {
   const entries = source
     .getPages(locale)
     .flatMap((page) => {
-      // 英文页面可能回退到中文原文，实际文件路径保留语言后缀。
-      if (isDraftOrHidden(page) || /\.en\.mdx?$/.test(page.path) !== en) {
+      if (
+        !page.slugs.length ||
+        !page.data.title.trim() ||
+        isDraftOrHidden(page) ||
+        getDocLocale(page.path) !== locale
+      ) {
         return [];
       }
       const { updatedAt, updated, lastUpdated, date } = page.data;
-      const timestamp = updates
-        ? updates[page.path]
-        : (updatedAt ?? updated ?? lastUpdated ?? date);
-      if (timestamp == null) return [];
-      const time = new Date(timestamp).getTime();
-      return Number.isFinite(time) ? [{ page, time }] : [];
+      const candidates = updates
+        ? [updates[page.path]]
+        : [updatedAt, updated, lastUpdated, date];
+      const time = candidates.map(timestamp).find(Number.isFinite);
+      return time === undefined ? [] : [{ page, time }];
     })
-    .sort((a, b) => b.time - a.time || a.page.path.localeCompare(b.page.path))
+    .sort(
+      (a, b) => b.time - a.time || a.page.path.localeCompare(b.page.path, "en"),
+    )
     .slice(0, ITEM_LIMIT);
 
   const items = entries.map(({ page, time }) => {

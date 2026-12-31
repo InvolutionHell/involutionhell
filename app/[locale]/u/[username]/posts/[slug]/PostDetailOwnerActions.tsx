@@ -1,5 +1,6 @@
 "use client";
 
+import { getSessionMarker } from "@/lib/browser-session";
 import { useMemo, useState } from "react";
 import { useRouter, useParams } from "next/navigation";
 import { useAuth } from "@/lib/use-auth";
@@ -10,7 +11,7 @@ interface Props {
   postId: number;
   postSlug: string;
   authorUsername: string;
-  promotedAt: string | null;
+  promotedPrUrl: string | null;
   title: string;
   description: string | null;
   tags: string[];
@@ -25,7 +26,7 @@ export function PostDetailOwnerActions({
   postId,
   postSlug: _postSlug,
   authorUsername,
-  promotedAt,
+  promotedPrUrl,
   title,
   description,
   tags,
@@ -52,11 +53,10 @@ export function PostDetailOwnerActions({
     if (!confirm("确定要删除这篇文章吗？删除后不可恢复。")) return;
     setDeleting(true);
     try {
-      const token = localStorage.getItem("satoken") ?? "";
+      const marker = getSessionMarker();
       const res = await fetch(`/api/posts/${postId}`, {
         method: "DELETE",
-        // rewrite 透传：后端读 satoken，不是 x-satoken；空 token 不发 header
-        headers: { ...(token ? { satoken: token } : {}) },
+        headers: marker ? { satoken: marker } : {},
       });
       const body = (await res.json().catch(() => ({}))) as ApiResponse<void>;
       if (res.ok && body.success) {
@@ -75,7 +75,7 @@ export function PostDetailOwnerActions({
     "font-mono text-[11px] uppercase tracking-widest transition-colors";
 
   return (
-    <div className="flex items-center gap-3 shrink-0 flex-wrap">
+    <div className="flex max-w-full items-center gap-3 shrink-0 flex-wrap">
       {/* 编辑（预留，后续迭代实现） */}
       <span
         className={`${btnBase} text-neutral-400 cursor-not-allowed opacity-50`}
@@ -92,14 +92,14 @@ export function PostDetailOwnerActions({
         {deleting ? "删除中..." : "删除"}
       </button>
 
-      {/* 收录进知识库：三态按钮（idle / pending / promoted） */}
       <PromoteToDocsButton
+        key={postId}
         postId={postId}
         title={title}
         description={description}
         tags={tags}
         contentMd={contentMd}
-        initialPromoted={promotedAt !== null}
+        initialPrUrl={promotedPrUrl}
         variant="detail"
       />
     </div>

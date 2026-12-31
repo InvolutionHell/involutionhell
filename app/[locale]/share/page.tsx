@@ -20,10 +20,11 @@
  * 专门给"点击即分享"场景用。两者调同一个后端 POST /api/community/links。
  */
 
+import { submitShareDraft, useShareDraft } from "@/lib/share-draft";
 import { useEffect, useState, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { useAuth } from "@/lib/use-auth";
+import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Link2, CheckCircle2 } from "lucide-react";
@@ -32,14 +33,17 @@ import { Link2, CheckCircle2 } from "lucide-react";
 function ShareInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { user, status } = useAuth();
+  const t = useTranslations("feed.submit");
 
   // 从 URL 预填：?url=... / ?text=...（decodeURIComponent 由 URL 构造器负责）
   const prefillUrl = searchParams.get("url") ?? "";
   const prefillText = searchParams.get("text") ?? "";
 
-  const [url, setUrl] = useState(prefillUrl);
-  const [recommendation, setRecommendation] = useState(prefillText);
+  const { user, status, form, draft, blocked, update } = useShareDraft(
+    prefillUrl,
+    prefillText,
+  );
+  const { url, recommendation } = draft;
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // 成功后停留在本页展示感谢卡片，而非跳走——方便连续分享
@@ -47,17 +51,17 @@ function ShareInner() {
 
   // 未登录：带 next 跳登录，回跳后保留原始 url/text query 以免用户重新粘贴
   useEffect(() => {
-    if (status !== "unauthenticated") return;
+    if (blocked || status !== "unauthenticated") return;
     const currentQs = new URLSearchParams();
     if (prefillUrl) currentQs.set("url", prefillUrl);
     if (prefillText) currentQs.set("text", prefillText);
     const back = `/share${currentQs.toString() ? "?" + currentQs.toString() : ""}`;
     router.replace(`/login?next=${encodeURIComponent(back)}`);
-  }, [status, router, prefillUrl, prefillText]);
+  }, [blocked, status, router, prefillUrl, prefillText]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!url.trim()) return;
+    if (submitting || !url.trim()) return;
     setSubmitting(true);
     setError(null);
 
@@ -65,34 +69,32 @@ function ShareInner() {
     const timer = setTimeout(() => ctrl.abort(), 15_000);
 
     try {
-      const token =
-        typeof window !== "undefined" ? localStorage.getItem("satoken") : null;
+      const res = await submitShareDraft(form, draft, ctrl.signal);
+      if (
+        !res ||
+        !form?.isCurrent() ||
+        res.status === 401 ||
+        (res.status === 409 && !res.body?.message)
+      ) {
+        setError(t("accountChanged"));
+        return;
+      }
 
-      const res = await fetch("/api/community/links", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(token ? { satoken: token } : {}),
-        },
-        body: JSON.stringify({
-          url: url.trim(),
-          recommendation: recommendation.trim() || undefined,
-        }),
-        signal: ctrl.signal,
-      });
-
-      if (res.ok) {
+      if (res.ok && res.body?.success !== false) {
         setSucceeded(true);
-        setUrl("");
-        setRecommendation("");
+        update({ url: "", recommendation: "" });
       } else {
-        const body = await res.json().catch(() => ({}));
+        const body = res.body ?? {};
         setError(
           (body as { message?: string }).message ??
             `提交失败（HTTP ${res.status}）`,
         );
       }
     } catch (e) {
+      if (!form?.isCurrent()) {
+        setError(t("accountChanged"));
+        return;
+      }
       if (e instanceof DOMException && e.name === "AbortError") {
         setError("请求超时（15 秒未响应），请稍后重试");
       } else {
@@ -115,7 +117,12 @@ function ShareInner() {
     );
   }
 
-  // 未登录：等待 effect 跳转，不渲染内容
+  if (blocked)
+    return (
+      <p role="alert" className="mx-auto max-w-xl pt-32 text-sm text-[#CC0000]">
+        {t("accountChanged")}
+      </p>
+    );
   if (status === "unauthenticated") return null;
 
   // 成功卡片：突出"再来一条"，让连续分享 1 次点击完成
@@ -191,7 +198,8 @@ function ShareInner() {
           autoFocus
           placeholder="https://mp.weixin.qq.com/s/..."
           value={url}
-          onChange={(e) => setUrl(e.target.value)}
+          readOnly={submitting}
+          onChange={(e) => update({ url: e.target.value })}
           className="rounded-none border-[var(--foreground)] font-mono text-sm"
         />
       </div>
@@ -203,8 +211,10 @@ function ShareInner() {
         <textarea
           placeholder="为什么推荐这篇？"
           value={recommendation}
+          readOnly={submitting}
           onChange={(e) => {
-            if (e.target.value.length <= 200) setRecommendation(e.target.value);
+            if (e.target.value.length <= 200)
+              update({ recommendation: e.target.value });
           }}
           maxLength={200}
           rows={3}

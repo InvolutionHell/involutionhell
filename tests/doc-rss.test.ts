@@ -7,7 +7,13 @@ const { getPages, existsSync, readFileSync } = vi.hoisted(() => ({
   existsSync: vi.fn(),
   readFileSync: vi.fn(),
 }));
-vi.mock("@/lib/source", () => ({ source: { getPages } }));
+vi.mock("@/.source", () => ({
+  docs: { toFumadocsSource: () => ({ files: [] }) },
+}));
+vi.mock("@/lib/source", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/source")>()),
+  source: { getPages },
+}));
 vi.mock("node:fs", () => ({ existsSync, readFileSync }));
 vi.mock("@/lib/site-url", () => ({ SITE_URL: "https://example.org" }));
 
@@ -37,6 +43,20 @@ describe("文档 RSS", () => {
       xml.indexOf("<title>new.md</title>"),
     );
     expect(xml).not.toContain("undated.md");
+  });
+
+  it("兼容题解的旧日期，跳过无效更新时间和空白路由", async () => {
+    existsSync.mockReturnValue(false);
+    getPages.mockReturnValue([
+      page("daily.zh.md", { updatedAt: "invalid", date: "24/3/2025" }),
+      page("early.md", { date: "2024.01.01-01:15" }),
+      page("empty.md", { date: "2026-01-01", title: " " }),
+      { ...page("index.mdx", { date: "2026-01-02" }), slugs: [] },
+    ]);
+    const xml = await zh.GET().text();
+    expect(xml.match(/<item>/g)).toHaveLength(2);
+    expect(xml).toContain("<pubDate>Mon, 24 Mar 2025 00:00:00 GMT</pubDate>");
+    expect(xml).toContain("<pubDate>Mon, 01 Jan 2024 01:15:00 GMT</pubDate>");
   });
 
   it.each([

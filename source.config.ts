@@ -28,6 +28,7 @@ export const docs = defineDocs({
   dir: "content/docs",
   docs: {
     schema: frontmatterSchema.extend({
+      docId: z.string().optional(),
       draft: z.boolean().optional(),
       hidden: z.boolean().optional(),
       date: docDate,

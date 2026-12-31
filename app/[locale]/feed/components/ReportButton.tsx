@@ -8,6 +8,7 @@
  */
 
 import { useState } from "react";
+import { getSessionMarker } from "@/lib/browser-session";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -45,11 +46,16 @@ export function ReportButton({ linkId, isLoggedIn }: ReportButtonProps) {
   }
 
   async function handleSubmit() {
+    const marker = getSessionMarker();
+    if (!marker) {
+      alert(t("loginRequired"));
+      return;
+    }
     setSubmitting(true);
     try {
       const res = await fetch(`/api/community/links/${linkId}/report`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", satoken: marker },
         body: JSON.stringify({ reason: reason.trim() || undefined }),
       });
       if (res.ok) {
