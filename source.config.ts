@@ -1,3 +1,4 @@
+import { z } from "zod";
 import {
   defineDocs,
   defineConfig,
@@ -8,6 +9,8 @@ import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import { visit } from "unist-util-visit";
 import type { Root } from "mdast";
+
+const docDate = z.union([z.string(), z.date(), z.number()]).optional();
 
 /**
  * @description: 定义文档根目录
@@ -23,6 +26,17 @@ import type { Root } from "mdast";
  */
 export const docs = defineDocs({
   dir: "content/docs",
+  docs: {
+    schema: frontmatterSchema.extend({
+      docId: z.string().optional(),
+      draft: z.boolean().optional(),
+      hidden: z.boolean().optional(),
+      date: docDate,
+      updatedAt: docDate,
+      updated: docDate,
+      lastUpdated: docDate,
+    }),
+  },
 });
 
 // files 只收 .mdx：content/works 下的 README.md / TEMPLATE.md 是给投稿人看的，
