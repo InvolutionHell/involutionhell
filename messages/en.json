@@ -277,6 +277,7 @@
       "submitButton": "Submit",
       "submitting": "Submitting...",
       "successToast": "Submitted! AI is reviewing your link...",
+      "accountChanged": "Your account changed. Your draft is still in this tab. Switch back to the original account to continue.",
       "loginRequired": "Sign in to submit a link",
       "charCount": "{count}/200"
     },

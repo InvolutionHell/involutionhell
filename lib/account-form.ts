@@ -4,6 +4,7 @@ import { useLayoutEffect, useMemo } from "react";
 import { useAuth } from "@/lib/use-auth";
 
 type AccountPath =
+  | "/api/community/links"
   | "/api/user-center/preferences"
   | "/api/user-center/identities"
   | `/api/user-center/identities/${string}`
@@ -32,7 +33,7 @@ export function bindAccountForm(
     if (!isCurrent()) return null;
     return { ok: response.ok, status: response.status, body };
   }
-  return { key: `${userId}:${marker}`, isCurrent, request, attach };
+  return { key: `${userId}:${marker}`, userId, isCurrent, request, attach };
 }
 
 export type AccountForm = ReturnType<typeof bindAccountForm>;

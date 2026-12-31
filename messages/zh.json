@@ -277,6 +277,7 @@
       "submitButton": "提交",
       "submitting": "提交中...",
       "successToast": "提交成功，AI 正在审核...",
+      "accountChanged": "登录账号已变更，草稿已保留在当前标签页。请切回原账号后继续。",
       "loginRequired": "请先登录再提交",
       "charCount": "{count}/200"
     },
