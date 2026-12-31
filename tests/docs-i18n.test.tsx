@@ -154,6 +154,35 @@ describe("文档语言回退", () => {
     },
   );
 
+  it("回退页的 Open Graph、Twitter 和结构化数据复用中文原图，译文单独出图", async () => {
+    const original = await generateMetadata(props("zh", "intro"));
+    const fallback = await generateMetadata(props("en", "intro"));
+    const images = original.openGraph?.images;
+    expect(images).toEqual([
+      {
+        url: expect.stringMatching(/\/og\/docs\/[a-f0-9]{64}\.png$/),
+        alt: "中文原文",
+        width: 1200,
+        height: 630,
+        type: "image/png",
+      },
+    ]);
+    expect(fallback.openGraph?.images).toEqual(images);
+    expect(fallback.twitter?.images).toEqual(images);
+    const html = await renderDoc("en", "intro");
+    const [card] = Array.isArray(images) ? images : [];
+    if (!card || typeof card !== "object" || !("url" in card))
+      throw new Error("文档页缺少分享图地址");
+    expect(html).toContain(`"image":${JSON.stringify(card.url)}`);
+    const zh = await generateMetadata(props("zh", "both"));
+    const en = await generateMetadata(props("en", "both"));
+    expect(en.openGraph?.images).not.toEqual(zh.openGraph?.images);
+    expect(en.twitter?.images).toEqual(en.openGraph?.images);
+    const draft = await generateMetadata(props("en", "draft"));
+    expect(draft.openGraph?.images).toEqual([]);
+    expect(draft.twitter?.images).toEqual([]);
+  });
+
   it("双语文档保留互链，只有英文的文档不会链接到不存在的中文页", async () => {
     for (const locale of ["zh", "en"]) {
       const metadata = await generateMetadata(props(locale, "both"));
