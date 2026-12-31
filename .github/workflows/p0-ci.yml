@@ -48,6 +48,17 @@ jobs:
           pnpm install --frozen-lockfile
           git diff --exit-code HEAD -- pnpm-lock.yaml
 
+      - name: 依赖变更时检查高危和严重告警
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          # 使用固定的公共注册表，禁用自动修改。手动运行也可以复核原锁文件。
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch || -z "$BASE_SHA" ]] ||
+             ! git diff --quiet "$BASE_SHA" HEAD -- pnpm-lock.yaml package.json; then
+            pnpm audit --registry=https://registry.npmjs.org/ --audit-level high
+          fi
+
       - name: 校验文档摘要、重定向和图片
         env:
           EVENT_BASE: ${{ github.event.merge_group.base_sha || github.event.before }}
