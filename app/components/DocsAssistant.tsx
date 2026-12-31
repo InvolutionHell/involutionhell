@@ -1,5 +1,8 @@
 "use client";
 
+// 助手依赖会在模块加载时创建校验器，必须先完成浏览器配置。
+import "@/lib/client-validation";
+
 import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 
 import {

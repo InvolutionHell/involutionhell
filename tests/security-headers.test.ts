@@ -104,6 +104,17 @@ describe("全站安全响应头", () => {
         .find((part) => part.startsWith(`${directive} `))
         ?.split(" ");
 
+    // 保持最小来源范围，避免用宽泛例外掩盖浏览器的报告。
+    expect(sources("script-src")).not.toContain("'unsafe-eval'");
+    for (const name of ["script-src", "img-src", "connect-src"]) {
+      const origins = sources(name);
+      expect(origins).not.toContain("*");
+      expect(origins).not.toContain("https:");
+      expect(origins).not.toContain("https://*.google.com");
+      expect(origins?.join(" ")).not.toMatch(
+        /doubleclick\.net|googlesyndication\.com/,
+      );
+    }
     expect(sources("script-src")).toEqual(
       expect.arrayContaining([
         "'self'",

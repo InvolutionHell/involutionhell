@@ -3,9 +3,10 @@
  * - 整卡可点击，跳转到原文（target="_blank"）
  * - OG 封面：有则显示，没有则渲染 host 首字母占位块
  * - 举报按钮由 ReportButton 组件负责，阻止冒泡不触发整卡跳转
- * - 服务端渲染（纯展示，无 client state），ReportButton 是 client 组件
+ * - 服务端渲染卡片内容，封面加载和举报按钮交给客户端处理
  */
 
+import { FeedCover } from "./FeedCover";
 import { useTranslations } from "next-intl";
 import type { SharedLinkView } from "@/app/[locale]/feed/types";
 import { ReportButton } from "@/app/[locale]/feed/components/ReportButton";
@@ -30,6 +31,22 @@ export function LinkCard({ link, categoryLabel, isLoggedIn }: LinkCardProps) {
   const t = useTranslations("feed.card");
   // defense-in-depth：过白名单协议拦 javascript:/data:，后端 UrlNormalizer 是第一道，这里是第二道
   const safeOgCover = sanitizeMediaUrl(link.ogCover);
+  const placeholder = (
+    <div className="w-full aspect-[16/9] bg-neutral-100 dark:bg-neutral-900 border-b border-[var(--foreground)] flex flex-col items-center justify-center gap-1">
+      <span className="font-serif text-4xl font-black text-neutral-400 select-none">
+        {getHostInitial(link.host)}
+      </span>
+      <span className="font-mono text-[9px] uppercase tracking-widest text-neutral-400">
+        {link.host}
+      </span>
+      {link.ogFetchFailed && (
+        // OG 抓取失败时给用户一个弱提示
+        <span className="font-mono text-[9px] text-neutral-400 mt-1">
+          {t("ogFallback")}
+        </span>
+      )}
+    </div>
+  );
 
   return (
     <li className="group border border-[var(--foreground)] hover:border-[#CC0000] transition-colors duration-150 flex flex-col">
@@ -43,33 +60,14 @@ export function LinkCard({ link, categoryLabel, isLoggedIn }: LinkCardProps) {
       >
         {/* OG 封面 / 占位块 */}
         {safeOgCover && !link.ogFetchFailed ? (
-          // next/image 全站 unoptimized:true，用 img 即可（与 events 页一致）。
-          // referrerPolicy="no-referrer"：微信 mmbiz.qpic.cn 防盗链会检查 Referer，
-          // 非 mp.weixin.qq.com 来源直接返回"未经允许使用"裂图；不发 Referer 时
-          // 反而放行（微信客户端内打开文章浏览器也不发 Referer）。
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
+          <FeedCover
+            key={safeOgCover}
             src={safeOgCover}
             alt={link.ogTitle ?? link.host}
-            referrerPolicy="no-referrer"
-            className="w-full aspect-[16/9] object-cover border-b border-[var(--foreground)]"
+            fallback={placeholder}
           />
         ) : (
-          // 无封面：显示 host 首字母占位
-          <div className="w-full aspect-[16/9] bg-neutral-100 dark:bg-neutral-900 border-b border-[var(--foreground)] flex flex-col items-center justify-center gap-1">
-            <span className="font-serif text-4xl font-black text-neutral-400 select-none">
-              {getHostInitial(link.host)}
-            </span>
-            <span className="font-mono text-[9px] uppercase tracking-widest text-neutral-400">
-              {link.host}
-            </span>
-            {link.ogFetchFailed && (
-              // OG 抓取失败时给用户一个弱提示
-              <span className="font-mono text-[9px] text-neutral-400 mt-1">
-                {t("ogFallback")}
-              </span>
-            )}
-          </div>
+          placeholder
         )}
 
         {/* 卡片内容区 */}

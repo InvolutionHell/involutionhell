@@ -8,11 +8,9 @@ export function UmamiIdentity() {
 
   useEffect(() => {
     if (user && window.umami && window.umami.identify) {
-      // 识别用户，发送用户基础信息给 Umami Analytics
+      // 自部署统计仅用站内编号关联会话，不传昵称和用户名。
       window.umami.identify({
         id: String(user.id),
-        name: user.displayName,
-        username: user.username,
       });
     }
   }, [user]);

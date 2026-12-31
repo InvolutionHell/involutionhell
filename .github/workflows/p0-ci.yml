@@ -103,4 +103,6 @@ jobs:
           kill -0 "$server"
           timeout 90s node scripts/verify-security-headers.mjs "$origin"
           # 用临时回环服务验证同源转发，不使用真实登录凭据。
+          # 在有沙箱的 Chrome 中验证真实页面，外部依赖均用本地数据替代。
+          timeout 100s node scripts/verify-client-policy.mjs "$origin"
           timeout 45s node scripts/verify-browser-session.mjs "$origin"

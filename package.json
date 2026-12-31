@@ -100,6 +100,7 @@
     "husky": "^9.1.7",
     "katex": "^0.16.22",
     "lint-staged": "^16.1.6",
+    "playwright-core": "1.66.1",
     "postcss": "^8.5.24",
     "prettier": "3.6.2",
     "prisma": "^7.4.1",
