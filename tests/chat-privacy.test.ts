@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const streamText = vi.fn();
 const getModel = vi.fn();
 const request = vi.fn<typeof fetch>();
+const currentPageContext = vi.fn(async () => "");
 const key = "fake-private-key";
 const retrieveDocs = vi.fn<
   () => Promise<Array<{ title: string; excerpt: string; url: string }>>
@@ -30,6 +31,7 @@ vi.mock("@/lib/ai/models", () => ({
 vi.mock("@/lib/ai/prompt", () => ({ buildSystemMessage: () => "test" }));
 vi.mock("@/lib/ai/doc-retrieval", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/ai/doc-retrieval")>()),
+  currentPageContext,
   retrieveDocs,
 }));
 vi.mock("@/lib/source", () => ({ source: {} }));
@@ -137,8 +139,33 @@ describe("对话密钥隔离", () => {
     expect(getModel).not.toHaveBeenCalled();
   });
 
+  it("没有跨页命中时也把服务器读取的当前页传给登录代理", async () => {
+    request.mockResolvedValueOnce(new Response('0:"ok"\n'));
+    currentPageContext.mockResolvedValueOnce(
+      "<current-page>服务器正文</current-page>",
+    );
+    await post({
+      messages: [question],
+      system: key,
+      pageContext: { slug: "page", title: key, description: key, content: key },
+    });
+    const payload = JSON.parse(String(request.mock.calls[0][1]?.body));
+    expect(payload.messages[0]).toEqual({
+      role: "system",
+      content: expect.stringContaining("服务器正文"),
+    });
+    expect(JSON.stringify(payload)).not.toContain(key);
+    expect(payload.messages[1]).toEqual({
+      role: "user",
+      content: "什么是算法",
+    });
+  });
+
   it("代理降级复用一次检索，存档保留原问题，不写入检索片段", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
+    currentPageContext.mockResolvedValueOnce(
+      "<current-page>当前章节</current-page>",
+    );
     retrieveDocs.mockResolvedValueOnce([evidence]);
     request
       .mockResolvedValueOnce(new Response(null, { status: 503 }))
@@ -146,15 +173,18 @@ describe("对话密钥隔离", () => {
     streamText.mockReturnValueOnce({
       toUIMessageStreamResponse: () => new Response("ok"),
     });
-    await post({ messages: [question] });
+    await post({ messages: [question], pageContext: { slug: "chapter" } });
     expect(retrieveDocs).toHaveBeenCalledOnce();
+    expect(currentPageContext).toHaveBeenCalledOnce();
     const options = streamText.mock.calls[0][0];
     expect(options.system).toContain(evidence.url);
+    expect(options.system).toContain("当前章节");
     expect(options.messages).toEqual([question]);
     await options.onFinish({ text: "简要说明" });
     const saved = JSON.parse(String(request.mock.calls[1][1]?.body));
     expect(saved.userMessage).toBe("什么是算法");
     expect(JSON.stringify(saved)).not.toContain(evidence.excerpt);
+    expect(JSON.stringify(saved)).not.toContain("当前章节");
   });
 
   it("带图请求保留全部消息部件并跳过纯文本代理", async () => {
