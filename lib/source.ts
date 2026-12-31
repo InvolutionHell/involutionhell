@@ -25,6 +25,13 @@ import { convertSlugToPinyin } from "./leetcode-slug";
  * 件自动加（fumadocs baseUrl 仍为 /docs，next-intl 把整个路径前缀成
  * /<locale>/docs）。fumadocs 自身不再做 URL 重写。
  */
+// Both legacy space/case filenames are the same document ID as the newer
+// kebab-case zh/en copies. Retain the old Markdown in Git, but do not publish
+// duplicate routes. Fumadocs' dot parser strips the locale suffix from this
+// virtual storage key before transformers run.
+const RETIRED_COUNTING_STARS_PATH =
+  "career/interview-prep/leetcode/Counting Stars-Inter-Uni Programming Contest.md";
+
 const i18n = defineI18n({
   languages: ["zh", "en"],
   defaultLanguage: "zh",
@@ -38,6 +45,7 @@ export const source = loader({
   i18n,
   transformers: [
     ({ storage }) => {
+      storage.delete(RETIRED_COUNTING_STARS_PATH);
       for (const path of storage.getFiles()) {
         const file = storage.read(path);
         if (
