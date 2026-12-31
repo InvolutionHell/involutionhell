@@ -3,6 +3,7 @@ import createMiddleware from "next-intl/middleware";
 import leetcodeSlugMap from "@/generated/leetcode-slug-map.json";
 import { routing } from "@/i18n/routing";
 import { isPoisonedDocsPath } from "@/lib/poisoned-docs-path";
+import { forwardBrowserSession } from "@/lib/browser-session-server";
 
 /**
  * Edge proxy（Next.js 16 旧称 middleware）。
@@ -133,6 +134,12 @@ function bare404(): NextResponse {
 }
 
 export function proxy(req: NextRequest) {
+  // 会话接口自行校验来源、Cookie 与登录版本，其他业务接口先完成同源会话核对。
+  if (/^\/(api|auth|oauth|analytics)(?:\/|$)/.test(req.nextUrl.pathname)) {
+    if (req.nextUrl.pathname === "/api/browser-session")
+      return NextResponse.next();
+    return forwardBrowserSession(req);
+  }
   // Scanner 路径 0 函数调用直接 404。
   if (isBotScanPath(req.nextUrl.pathname)) {
     return bare404();
@@ -172,6 +179,11 @@ export const config = {
   //      \"悬停名\""），必须进 middleware 让 isPoisonedDocsPath 拦下，否则
   //      直达 [...slug] lambda 触发 x-next-cache-tags 500。
   //      /docs/ URL 下没有真实静态资源（public/ 无 docs 子目录），同样安全。
-  matcher:
+  matcher: [
+    "/api/:path*",
+    "/auth/:path*",
+    "/oauth/:path*",
+    "/analytics/:path*",
     "/((?!api|trpc|auth|oauth|analytics|_next|_vercel|(?!.*[Ll]eetcode|(?:zh/|en/)?docs/).*\\..*).*)",
+  ],
 };

@@ -177,21 +177,18 @@
     "settings": {
       "title": "AI 助手设置",
       "provider": {
-        "label": "AI Provider"
+        "label": "AI 服务商"
       },
       "apiKey": {
-        "save": "保存 API Key 到本地存储",
-        "warning": {
-          "title": "安全提示",
-          "plaintext": "API Key 将以明文形式存储在浏览器的 localStorage 中",
-          "access": "任何能访问此浏览器的人都可能获取您的 API Key",
-          "shared": "请勿在公用电脑或共享设备上勾选此选项",
-          "rotate": "建议定期更换 API Key 以提高安全性"
-        }
+        "hint": "密钥仅保留在当前页面的内存中。提问时，本站会使用它向所选服务商请求回答和追问建议。刷新页面、切换账号或服务商时会清空密钥。",
+        "clear": "清除密钥"
       },
       "intern": {
-        "notice": "感谢上海AILab的书生大模型对本项目的算力支持，Intern-AI 模型已预配置，无需提供 API Key。"
-      }
+        "label": "GLM-4.6V-Flash（免费）",
+        "notice": "当前免费模型为智谱 GLM-4.6V-Flash（128K 上下文，支持多模态），由站点统一承担费用，无需提供 API Key。",
+        "thanks": "🙏 特别鸣谢上海 AI Lab 书生 Intern-S1 为本项目提供首发算力支持。"
+      },
+      "close": "完成"
     }
   },
   "editor": {
@@ -280,6 +277,7 @@
       "submitButton": "提交",
       "submitting": "提交中...",
       "successToast": "提交成功，AI 正在审核...",
+      "accountChanged": "登录账号已变更，草稿已保留在当前标签页。请切回原账号后继续。",
       "loginRequired": "请先登录再提交",
       "charCount": "{count}/200"
     },

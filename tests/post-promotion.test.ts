@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isDescriptionExempt } from "@/lib/docs-description.mjs";
+import { SESSION_MARKER_KEY } from "@/lib/browser-session";
 import { githubConstants, normalizeDocsPullRequestUrl } from "@/lib/github";
 import {
   needsDescriptionHint,
@@ -116,7 +117,10 @@ describe("知识库投稿", () => {
   it("仅保存本仓库规范化的 PR 地址", async () => {
     const fetch = vi.fn().mockResolvedValue(Response.json({ success: true }));
     vi.stubGlobal("fetch", fetch);
-    vi.stubGlobal("localStorage", { getItem: () => "test-token" });
+    const marker = `ih1.${"a".repeat(64)}`;
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => (key === SESSION_MARKER_KEY ? marker : null),
+    });
 
     await expect(
       recordPostPullRequest(7, `${prUrl.toLowerCase()}/?foo=bar#discussion`),
@@ -124,7 +128,7 @@ describe("知识库投稿", () => {
 
     expect(fetch).toHaveBeenCalledExactlyOnceWith("/api/posts/7/promote", {
       method: "POST",
-      headers: { "Content-Type": "application/json", satoken: "test-token" },
+      headers: { "Content-Type": "application/json", satoken: marker },
       body: JSON.stringify({ prUrl }),
       signal: expect.any(AbortSignal),
     });

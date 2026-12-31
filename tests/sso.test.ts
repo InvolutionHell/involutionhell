@@ -111,6 +111,7 @@ describe("pending 存取", () => {
 });
 
 describe("requestSsoRedirect：跳转只用后端返回的 data.redirect", () => {
+  const marker = `ih1.${"a".repeat(64)}`;
   // query 里的 redirect_uri 被换成攻击者地址，后端返回的才是登记值
   const forged = { ...VALID, redirect_uri: "https://evil.example/steal" };
   const backendRedirect =
@@ -133,7 +134,7 @@ describe("requestSsoRedirect：跳转只用后端返回的 data.redirect", () =>
       message: "ok",
       data: { redirect: backendRedirect },
     });
-    expect(await requestSsoRedirect(forged, "tok")).toBe(backendRedirect);
+    expect(await requestSsoRedirect(forged, marker)).toBe(backendRedirect);
 
     const [url, init] = fetchMock.mock.calls[0] as unknown as [
       string,
@@ -141,7 +142,7 @@ describe("requestSsoRedirect：跳转只用后端返回的 data.redirect", () =>
     ];
     expect(url).toBe("/oauth/sso/code");
     expect(init.method).toBe("POST");
-    expect(init.headers).toMatchObject({ satoken: "tok" });
+    expect(init.headers).toMatchObject({ satoken: marker });
     expect(JSON.parse(init.body as string)).toEqual({
       clientId: "holocard",
       redirectUri: "https://evil.example/steal",
@@ -166,7 +167,7 @@ describe("requestSsoRedirect：跳转只用后端返回的 data.redirect", () =>
     "失败（%s）返回 null，不退回 query 的 redirect_uri",
     async (_, status, body) => {
       mockFetch(status, body);
-      expect(await requestSsoRedirect(forged, "tok")).toBeNull();
+      expect(await requestSsoRedirect(forged, marker)).toBeNull();
     },
   );
 
@@ -177,6 +178,6 @@ describe("requestSsoRedirect：跳转只用后端返回的 data.redirect", () =>
         throw new TypeError("Failed to fetch");
       }),
     );
-    expect(await requestSsoRedirect(forged, "tok")).toBeNull();
+    expect(await requestSsoRedirect(forged, marker)).toBeNull();
   });
 });

@@ -180,18 +180,15 @@
         "label": "AI Provider"
       },
       "apiKey": {
-        "save": "Save API Key to local storage",
-        "warning": {
-          "title": "Security Notice",
-          "plaintext": "The API key will be stored in plain text in your browser's localStorage",
-          "access": "Anyone with access to this browser may retrieve your API key",
-          "shared": "Do not check this on shared or public computers",
-          "rotate": "Rotate your API key regularly for better security"
-        }
+        "hint": "Your key stays in memory on this page. When you ask a question, this site uses the key to request answers and follow-up suggestions from your chosen provider. Refreshing the page or switching accounts or providers clears the key.",
+        "clear": "Clear key"
       },
       "intern": {
-        "notice": "InternLM is provided by Shanghai AI Lab. No API key required — it's pre-configured and free to use."
-      }
+        "label": "GLM-4.6V-Flash (Free)",
+        "notice": "This site covers the cost of GLM-4.6V-Flash with 128K context and multimodal support. No API key is required.",
+        "thanks": "🙏 Thanks to Shanghai AI Lab for supporting our launch with Intern-S1."
+      },
+      "close": "Done"
     }
   },
   "editor": {
@@ -280,6 +277,7 @@
       "submitButton": "Submit",
       "submitting": "Submitting...",
       "successToast": "Submitted! AI is reviewing your link...",
+      "accountChanged": "Your account changed. Your draft is still in this tab. Switch back to the original account to continue.",
       "loginRequired": "Sign in to submit a link",
       "charCount": "{count}/200"
     },
