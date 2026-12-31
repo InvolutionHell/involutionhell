@@ -102,5 +102,7 @@ jobs:
             --retry-delay 1 --max-time 3 --retry-max-time 45 "$origin/site.webmanifest" >/dev/null
           kill -0 "$server"
           timeout 90s node scripts/verify-security-headers.mjs "$origin"
+          # 模拟本地 Java 流，核对检索与会话边界，并验证无 Redis 时两条路由仍共享限额。
+          timeout 45s node scripts/verify-ai-quota.mjs "$origin"
           # 用临时回环服务验证同源转发，不使用真实登录凭据。
           timeout 45s node scripts/verify-browser-session.mjs "$origin"

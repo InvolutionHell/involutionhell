@@ -1,38 +1,32 @@
 import { generateText } from "ai";
 import { unstable_cache } from "next/cache";
-import { getModel, requiresApiKey, type AIProvider } from "@/lib/ai/models";
+import { getModel, requiresApiKey } from "@/lib/ai/models";
 import { createGlmFlashModel } from "@/lib/ai/providers/glm";
 import { limitChat, rateLimitResponse } from "@/lib/rate-limit";
+import {
+  assistantRequest,
+  readAssistantBody,
+} from "@/lib/ai/assistant-request";
 import { parseSuggestionJson } from "@/lib/ai/parse-suggestions";
 
 // 允许流式响应最长30秒
 export const maxDuration = 30;
-
-import type { UIMessage, TextUIPart } from "ai";
-
-interface SuggestionsRequest {
-  messages: UIMessage[];
-  pageContext?: {
-    title?: string;
-    description?: string;
-    slug?: string;
-  };
-  provider?: AIProvider;
-  apiKey?: string;
-}
 
 export async function POST(req: Request) {
   // Rate limit：suggestions 也打 LLM，共用同一 IP 额度池
   const rl = await limitChat(req, false);
   if (!rl.success) return rateLimitResponse(rl);
 
+  const input = await readAssistantBody(req);
+  if ("response" in input) return input.response;
+  const parsed = assistantRequest.safeParse(input.value);
+  if (!parsed.success)
+    return Response.json(
+      { error: "Invalid suggestions request" },
+      { status: 400 },
+    );
   try {
-    const {
-      messages,
-      pageContext,
-      provider = "intern",
-      apiKey,
-    }: SuggestionsRequest = await req.json();
+    const { messages, pageContext, provider = "intern", apiKey } = parsed.data;
 
     // 如果需要，验证 API 密钥
     if (
@@ -79,13 +73,12 @@ export async function POST(req: Request) {
       const lastUserMsg = messages
         .filter((m) => m.role === "user")
         .slice(-1)[0];
-      const lastText =
-        (Array.isArray(lastUserMsg?.parts)
-          ? lastUserMsg.parts
-              .filter((p): p is TextUIPart => p.type === "text")
-              .map((p) => p.text)
-              .join(" ")
-          : (lastUserMsg as unknown as { content?: string })?.content) ?? "";
+      const lastText = lastUserMsg?.parts
+        ? lastUserMsg.parts
+            .filter((part) => part.type === "text")
+            .map((part) => part.text)
+            .join(" ")
+        : (lastUserMsg?.content ?? "");
 
       // 语言检测：简单判断是否包含中文字符
       const isChinese = /[\u4e00-\u9fa5]/.test(lastText);
@@ -96,7 +89,8 @@ export async function POST(req: Request) {
     }
 
     // 仅缓存站点模型的公共欢迎语。用户输入、私有密钥和个性化追问不进入共享缓存。
-    const generate = async () => (await generateText({ model, prompt })).text;
+    const generate = async () =>
+      (await generateText({ model, prompt, maxOutputTokens: 512 })).text;
     let text: string;
     if (provider === "intern" && isWelcomeRequest) {
       const modelId = process.env.ZHIPU_API_KEY ? "glm" : "intern";

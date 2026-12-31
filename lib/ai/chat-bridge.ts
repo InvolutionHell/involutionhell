@@ -4,10 +4,9 @@ import {
   type UIMessageChunk,
 } from "ai";
 
-// Java 接口只接收角色和纯文本。图片或工具消息交给支持对应部件的直连路径处理。
+// 只为 Java 复制用户和助手的纯文本。带附件的消息交给直连路径，固定系统规则由服务端添加。
 export function javaMessages(messages: UIMessage[]) {
-  const result: { role: "user" | "assistant" | "system"; content: string }[] =
-    [];
+  const result: { role: "user" | "assistant"; content: string }[] = [];
   for (const message of messages) {
     if (
       (message?.role !== "user" && message?.role !== "assistant") ||
