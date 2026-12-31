@@ -75,6 +75,9 @@ jobs:
         run: |
           pnpm lint
           pnpm exec next typegen
+          # Next 加载配置会异步重写 MDX 索引，类型检查前等待独立生成器完整写入。
+          pnpm exec fumadocs-mdx
+          test -s .source/index.ts
           pnpm typecheck
 
       - name: 构建当前提交

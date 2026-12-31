@@ -57,8 +57,11 @@ jobs:
       - run: pnpm run lint
       - run: pnpm run lint:images
       - run: pnpm exec next typegen
+      # Next 加载配置会异步重写 MDX 索引，类型检查前等待独立生成器完整写入。
+      - run: |
+          pnpm exec fumadocs-mdx
+          test -s .source/index.ts
       - run: pnpm run typecheck
-
       # === IndexNow 提交（仅在 main 分支执行） ===
       - name: Submit IndexNow (changed URLs)
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
