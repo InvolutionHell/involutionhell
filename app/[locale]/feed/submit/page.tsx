@@ -8,6 +8,7 @@
  * - 提交成功 toast 后跳转 /u/[userId]/shares（M8 负责实现，当前可能 404，可接受）
  */
 
+import { getSessionMarker } from "@/lib/browser-session";
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
@@ -28,7 +29,7 @@ export default function SubmitPage() {
 
   /**
    * 登录态守卫：认证状态确认为未登录时跳登录页。
-   * status === "loading" 阶段不跳，避免误判（localStorage 读取有延迟）。
+   * status === "loading" 阶段不跳，避免误判（会话校验有延迟）。
    */
   useEffect(() => {
     if (status === "unauthenticated") {
@@ -47,15 +48,13 @@ export default function SubmitPage() {
     const timer = setTimeout(() => ctrl.abort(), 15_000);
 
     try {
-      // satoken 从 localStorage 读取，随请求头发送（与其他需鉴权的接口一致）
-      const token =
-        typeof window !== "undefined" ? localStorage.getItem("satoken") : null;
+      const marker = getSessionMarker();
 
       const res = await fetch("/api/community/links", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          ...(token ? { satoken: token } : {}),
+          ...(marker ? { satoken: marker } : {}),
         },
         body: JSON.stringify({
           url: url.trim(),

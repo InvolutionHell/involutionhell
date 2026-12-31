@@ -10,7 +10,7 @@ interface Param {
 /**
  * 个人主页编辑页。
  * 访问权限校验放在客户端组件 EditProfileForm 里（读 useAuth），
- * 因为 SSR 阶段还不知道用户是谁（satoken 存 localStorage）。
+ * 用户身份由客户端通过同源会话接口确认。
  */
 export default async function EditProfilePage({ params }: Param) {
   const { username } = await params;

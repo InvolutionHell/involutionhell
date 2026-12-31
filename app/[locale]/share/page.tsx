@@ -20,6 +20,7 @@
  * 专门给"点击即分享"场景用。两者调同一个后端 POST /api/community/links。
  */
 
+import { getSessionMarker } from "@/lib/browser-session";
 import { useEffect, useState, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
@@ -65,14 +66,13 @@ function ShareInner() {
     const timer = setTimeout(() => ctrl.abort(), 15_000);
 
     try {
-      const token =
-        typeof window !== "undefined" ? localStorage.getItem("satoken") : null;
+      const marker = getSessionMarker();
 
       const res = await fetch("/api/community/links", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          ...(token ? { satoken: token } : {}),
+          ...(marker ? { satoken: marker } : {}),
         },
         body: JSON.stringify({
           url: url.trim(),

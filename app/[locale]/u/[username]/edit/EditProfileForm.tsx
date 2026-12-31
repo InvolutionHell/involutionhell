@@ -1,5 +1,6 @@
 "use client";
 
+import { getSessionMarker } from "@/lib/browser-session";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -43,18 +44,6 @@ const EMPTY_PREFS: Preferences = {
   projects: [],
   pinned_papers: [],
 };
-
-/**
- * 从 localStorage 读 satoken。SSR 下返回 null。
- */
-function readToken(): string | null {
-  if (typeof window === "undefined") return null;
-  try {
-    return localStorage.getItem("satoken");
-  } catch {
-    return null;
-  }
-}
 
 /**
  * 把后端 preferences JSON 规范化成表单 state。允许部分字段缺失。
@@ -126,13 +115,13 @@ export function EditProfileForm({ targetIdentifier }: Props) {
       setLoading(false);
       return;
     }
-    const token = readToken();
-    if (!token) {
+    const marker = getSessionMarker();
+    if (!marker) {
       setLoading(false);
       return;
     }
     fetch("/api/user-center/preferences", {
-      headers: { satoken: token },
+      headers: { satoken: marker },
     })
       .then((r) => (r.ok ? r.json() : null))
       .then((json) => {
@@ -146,8 +135,8 @@ export function EditProfileForm({ targetIdentifier }: Props) {
     e.preventDefault();
     setMessage(null);
     setSaving(true);
-    const token = readToken();
-    if (!token) {
+    const marker = getSessionMarker();
+    if (!marker) {
       setMessage(t("error.noToken"));
       setSaving(false);
       return;
@@ -165,7 +154,7 @@ export function EditProfileForm({ targetIdentifier }: Props) {
       const res = await fetch("/api/user-center/preferences", {
         method: "PATCH",
         headers: {
-          satoken: token,
+          satoken: marker,
           "Content-Type": "application/json",
         },
         body: JSON.stringify(body),

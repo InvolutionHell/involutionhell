@@ -20,6 +20,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useAuth } from "@/lib/use-auth";
+import { getSessionMarker } from "@/lib/browser-session";
 import type { ApiResponse, SharedLinkView } from "@/app/[locale]/feed/types";
 
 interface Props {
@@ -65,7 +66,10 @@ export function SharesOnProfile({
     let aborted = false;
     (async () => {
       try {
+        const marker = getSessionMarker();
+        if (!marker) return;
         const res = await fetch("/api/community/links/mine", {
+          headers: { satoken: marker },
           cache: "no-store",
         });
         if (!res.ok) return;

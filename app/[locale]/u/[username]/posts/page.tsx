@@ -1,5 +1,6 @@
 "use client";
 
+import { getSessionMarker } from "@/lib/browser-session";
 import { use, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useAuth } from "@/lib/use-auth";
@@ -39,12 +40,8 @@ export default function UserPostsPage({ params }: PageProps) {
 
         if (isOwner) {
           url = "/api/posts/mine";
-          const token =
-            typeof window !== "undefined"
-              ? (localStorage.getItem("satoken") ?? "")
-              : "";
-          // rewrite 透传：后端读 satoken，不是 x-satoken
-          if (token) headers["satoken"] = token;
+          const marker = getSessionMarker();
+          if (marker) headers["satoken"] = marker;
         } else {
           // 公开接口：/api/posts/{username}/feed（如后端未实现则降级为 feed 过滤）
           url = `/api/posts/${encodeURIComponent(username)}/feed`;

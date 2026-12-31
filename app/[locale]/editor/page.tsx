@@ -8,7 +8,7 @@ import { EditorPageClient } from "./EditorPageClient";
 
 /**
  * 编辑器页面 - 客户端组件
- * token 存在 localStorage，无法在服务端读取，因此改用客户端鉴权
+ * 在客户端核验当前会话后再挂载对应用户的草稿。
  */
 export default function EditorPage() {
   const { user, status } = useAuth();

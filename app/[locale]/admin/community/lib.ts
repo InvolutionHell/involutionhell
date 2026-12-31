@@ -4,12 +4,13 @@
  * Admin 侧 Community 的 API client（纯 client）。
  *
  * 参照 /admin/events/lib.ts 的做法：
- * - 所有请求带 satoken header（从 localStorage 读）
+ * - 请求携带会话标记，由同源代理核对登录态
  * - 响应统一解包后端 ApiResponse<T>
  *
  * 对应后端：/api/admin/community/*  （走 @SaCheckRole("admin")）
  */
 
+import { getSessionMarker } from "@/lib/browser-session";
 import type { SharedLinkView } from "@/app/[locale]/feed/types";
 
 interface ApiResponse<T> {
@@ -18,19 +19,14 @@ interface ApiResponse<T> {
   message?: string;
 }
 
-function token(): string | null {
-  if (typeof window === "undefined") return null;
-  return localStorage.getItem("satoken");
-}
-
 async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
-  const t = token();
+  const marker = getSessionMarker();
   const res = await fetch(url, {
     ...init,
     headers: {
       "content-type": "application/json",
       accept: "application/json",
-      ...(t ? { satoken: t } : {}),
+      ...(marker ? { satoken: marker } : {}),
       ...(init.headers ?? {}),
     },
   });

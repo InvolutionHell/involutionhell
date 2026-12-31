@@ -3,6 +3,7 @@
 // 用户偏好设置表单（Client Component）
 // 负责：拉取偏好数据、渲染编辑 UI、提交保存、同步 ThemeProvider
 
+import { getSessionMarker } from "@/lib/browser-session";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
@@ -21,12 +22,6 @@ const DEFAULT_PREFS: UserPreferences = {
   language: "zh",
   aiDefaultProvider: "intern",
 };
-
-// 从 localStorage 读取 satoken
-function getToken(): string | null {
-  if (typeof window === "undefined") return null;
-  return localStorage.getItem("satoken");
-}
 
 // 从 document.cookie 读取 locale，返回 "zh" | "en" | null
 function getLocaleCookie(): "zh" | "en" | null {
@@ -88,9 +83,9 @@ export function SettingsForm() {
   // 拉取偏好数据
   useEffect(() => {
     if (status !== "authenticated") return;
-    const token = getToken();
-    // token 缺失时立刻结束 loading 并提示 + 跳转，否则页面会卡在骨架屏
-    if (!token) {
+    const marker = getSessionMarker();
+    // 会话标记缺失时立刻结束 loading 并提示 + 跳转，否则页面会卡在骨架屏
+    if (!marker) {
       setLoading(false);
       showToast("error", t("toast.tokenMissing"));
       router.replace("/login?redirect=/settings");
@@ -98,7 +93,7 @@ export function SettingsForm() {
     }
 
     fetch("/api/user-center/preferences", {
-      headers: { satoken: token },
+      headers: { satoken: marker },
     })
       .then((res) => {
         if (!res.ok) throw new Error(t("toast.fetchFail"));
@@ -142,9 +137,9 @@ export function SettingsForm() {
   }
 
   async function handleSave() {
-    const token = getToken();
-    // token 缺失时给明确反馈并跳转登录，而不是静默返回让用户摸不着头脑
-    if (!token) {
+    const marker = getSessionMarker();
+    // 会话标记缺失时给明确反馈并跳转登录，而不是静默返回让用户摸不着头脑
+    if (!marker) {
       showToast("error", t("toast.tokenMissingSave"));
       router.replace("/login?redirect=/settings");
       return;
@@ -155,7 +150,7 @@ export function SettingsForm() {
         method: "PATCH",
         headers: {
           "Content-Type": "application/json",
-          satoken: token,
+          satoken: marker,
         },
         body: JSON.stringify(prefs),
       });

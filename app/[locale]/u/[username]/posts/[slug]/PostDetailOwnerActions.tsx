@@ -1,5 +1,6 @@
 "use client";
 
+import { getSessionMarker } from "@/lib/browser-session";
 import { useMemo, useState } from "react";
 import { useRouter, useParams } from "next/navigation";
 import { useAuth } from "@/lib/use-auth";
@@ -52,11 +53,10 @@ export function PostDetailOwnerActions({
     if (!confirm("确定要删除这篇文章吗？删除后不可恢复。")) return;
     setDeleting(true);
     try {
-      const token = localStorage.getItem("satoken") ?? "";
+      const marker = getSessionMarker();
       const res = await fetch(`/api/posts/${postId}`, {
         method: "DELETE",
-        // rewrite 透传：后端读 satoken，不是 x-satoken；空 token 不发 header
-        headers: { ...(token ? { satoken: token } : {}) },
+        headers: marker ? { satoken: marker } : {},
       });
       const body = (await res.json().catch(() => ({}))) as ApiResponse<void>;
       if (res.ok && body.success) {

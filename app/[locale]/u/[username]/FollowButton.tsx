@@ -1,5 +1,6 @@
 "use client";
 
+import { getSessionMarker } from "@/lib/browser-session";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/lib/use-auth";
 import { useTranslations } from "next-intl";
@@ -21,15 +22,6 @@ interface StatsResponse {
   };
 }
 
-function readToken(): string | null {
-  if (typeof window === "undefined") return null;
-  try {
-    return localStorage.getItem("satoken");
-  } catch {
-    return null;
-  }
-}
-
 /**
  * 个人主页上的关注按钮 + 统计。
  * - 匿名用户显示 followers/following 数字但按钮置灰提示"登录后关注"
@@ -46,11 +38,14 @@ export function FollowButton({ identifier, targetUserId }: Props) {
 
   const isSelf = user?.id === targetUserId;
 
-  // 初次载入拉 stats
+  // 等会话恢复后再查询，避免老用户迁移时一直看到匿名关注状态。
   useEffect(() => {
-    const token = readToken();
+    if (status === "loading") return;
+    const marker = status === "authenticated" ? getSessionMarker() : null;
+    const controller = new AbortController();
     fetch(`/api/user-center/follows/stats/${encodeURIComponent(identifier)}`, {
-      headers: token ? { satoken: token } : {},
+      headers: marker ? { satoken: marker } : {},
+      signal: controller.signal,
     })
       .then((r) => (r.ok ? (r.json() as Promise<StatsResponse>) : null))
       .then((json) => {
@@ -60,12 +55,13 @@ export function FollowButton({ identifier, targetUserId }: Props) {
         setIsFollowing(json.data.isFollowing);
       })
       .catch(() => {});
-  }, [identifier]);
+    return () => controller.abort();
+  }, [identifier, status, user?.id]);
 
   async function toggle() {
     if (status !== "authenticated" || isSelf || pending) return;
-    const token = readToken();
-    if (!token) return;
+    const marker = getSessionMarker();
+    if (!marker) return;
 
     const nextFollowing = !isFollowing;
     // 乐观更新
@@ -80,7 +76,7 @@ export function FollowButton({ identifier, targetUserId }: Props) {
         `/api/user-center/follows/${encodeURIComponent(identifier)}`,
         {
           method: nextFollowing ? "POST" : "DELETE",
-          headers: { satoken: token },
+          headers: { satoken: marker },
         },
       );
       if (!res.ok) {

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { EditorPageClient } from "@/app/[locale]/editor/EditorPageClient";
 import type { MarkdownEditorHandle } from "@/app/components/MarkdownEditor";
 import { useEditorStore } from "@/lib/editor-store";
+import { SESSION_MARKER_KEY } from "@/lib/browser-session";
 import en from "../messages/en.json";
 
 const editor = {
@@ -11,6 +12,7 @@ const editor = {
 };
 let publish: () => Promise<void>;
 const push = vi.fn();
+const marker = `ih1.${"a".repeat(64)}`;
 const request = vi.fn(async (_url: string, _init: RequestInit) =>
   Response.json({
     success: true,
@@ -32,7 +34,7 @@ vi.mock("@/lib/editor-store", async (importOriginal) => {
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
 vi.mock("@/lib/use-auth", () => ({
   useAuth: () => ({
-    matchesSession: (id: number, token: string) => id === 1 && token === "test",
+    matchesSession: (id: number, value: string) => id === 1 && value === marker,
   }),
 }));
 vi.mock("next/link", () => ({ default: () => null }));
@@ -63,7 +65,9 @@ beforeEach(() => {
   useEditorStore.getState().reset(1);
   useEditorStore.getState().setTitle("Test title");
   useEditorStore.getState().initializeMarkdown(en.editor.defaultMarkdown);
-  vi.stubGlobal("localStorage", { getItem: () => "test" });
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => (key === SESSION_MARKER_KEY ? marker : null),
+  });
   vi.stubGlobal("fetch", request);
   vi.stubGlobal("alert", vi.fn());
   renderToStaticMarkup(
@@ -136,6 +140,10 @@ it("重挂后发布时只上传一次，替换正文中所有引用", async () =
     "/api/posts",
   ]);
   expect(request.mock.calls[1][1].body).toBe(file);
+  expect(request.mock.calls[0][1].headers).toMatchObject({
+    "x-satoken": marker,
+  });
+  expect(request.mock.calls[2][1].headers).toMatchObject({ satoken: marker });
   expect(JSON.parse(String(request.mock.calls[2][1].body)).contentMd).toBe(
     markdown.replaceAll(url, publicUrl),
   );
@@ -192,7 +200,7 @@ it("其他标签页在发布前切换账号时，保留草稿且不上传图片�
   const markdown = `![](${url})`;
   useEditorStore.getState().setMarkdown(markdown, new Set([url]));
   editor.getSnapshot.mockReturnValue({ markdown, imageUrls: new Set([url]) });
-  vi.stubGlobal("localStorage", { getItem: () => "different-session" });
+  vi.stubGlobal("localStorage", { getItem: () => `ih1.${"b".repeat(64)}` });
   await publish();
   expect(request).not.toHaveBeenCalled();
   expect(push).not.toHaveBeenCalled();

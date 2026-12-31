@@ -1,3 +1,4 @@
+import { getSessionMarker } from "@/lib/browser-session";
 import { buildFrontmatter } from "@/lib/frontmatter";
 import {
   isDescriptionExempt,
@@ -60,12 +61,12 @@ export async function recordPostPullRequest(postId: number, input: string) {
   const prUrl = normalizeDocsPullRequestUrl(input);
   if (!prUrl) return null;
 
-  const token = localStorage.getItem("satoken");
+  const marker = getSessionMarker();
   const response = await fetch(`/api/posts/${postId}/promote`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      ...(token ? { satoken: token } : {}),
+      ...(marker ? { satoken: marker } : {}),
     },
     body: JSON.stringify({ prUrl }),
     signal: AbortSignal.timeout(30_000),

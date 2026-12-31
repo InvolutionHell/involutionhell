@@ -1,5 +1,7 @@
 "use client";
 
+import { getSessionMarker } from "@/lib/browser-session";
+import { useAuth } from "@/lib/use-auth";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { useSearchParams } from "next/navigation";
@@ -11,11 +13,6 @@ type LinkedIdentity = {
   linkedAt: string | null;
   lastLoginAt: string | null;
 };
-
-function getToken(): string | null {
-  if (typeof window === "undefined") return null;
-  return localStorage.getItem("satoken");
-}
 
 // 只是展示名。后端 /identities/providers 才是"有哪些登录方式"的真相源，
 // 这里查不到就回退显示原始 key，保证新接入的 provider 不会静默消失。
@@ -49,6 +46,13 @@ const BIND_ERROR_KEYS: Record<string, string> = {
  * （分叉），而分叉之后那个第三方身份就被新账号占住，本尊再也补绑不回来。
  */
 export function LinkedAccounts() {
+  const { user, status } = useAuth();
+  // 首次恢复 Cookie 或迁移旧令牌后才有标记。切换账号时卸载上一位用户的绑定列表。
+  if (status !== "authenticated" || !user) return null;
+  return <LinkedAccountsForm key={user.id} />;
+}
+
+function LinkedAccountsForm() {
   const t = useTranslations("settings.linked");
   const locale = useLocale();
   const [items, setItems] = useState<LinkedIdentity[] | null>(null);
@@ -69,13 +73,13 @@ export function LinkedAccounts() {
     : null;
 
   const load = useCallback(async () => {
-    const token = getToken();
-    if (!token) return;
+    const marker = getSessionMarker();
+    if (!marker) return;
     try {
       const [identities, providers] = await Promise.all([
-        fetch("/api/user-center/identities", { headers: { satoken: token } }),
+        fetch("/api/user-center/identities", { headers: { satoken: marker } }),
         fetch("/api/user-center/identities/providers", {
-          headers: { satoken: token },
+          headers: { satoken: marker },
         }),
       ]);
       if (!identities.ok) throw new Error();
@@ -93,14 +97,15 @@ export function LinkedAccounts() {
 
   // 必须 POST + satoken header 拿授权地址，不能是 <a href> GET：GET 可被别的站点直接触发
   async function connect(provider: string) {
-    const token = getToken();
-    if (!token) return;
+    const marker = getSessionMarker();
+    if (!marker) return;
     setBusy(provider);
     const res = await fetch(`/oauth/bind/${provider}`, {
       method: "POST",
-      headers: { satoken: token },
+      headers: { satoken: marker },
     }).catch(() => null);
     const body = await res?.json().catch(() => null);
+    if (getSessionMarker() !== marker) return;
     if (res?.ok && typeof body?.data?.url === "string") {
       window.location.assign(body.data.url); // 不清 busy，跳走前不让再点
       return;
@@ -120,13 +125,13 @@ export function LinkedAccounts() {
   }
 
   async function unbind(provider: string) {
-    const token = getToken();
-    if (!token) return;
+    const marker = getSessionMarker();
+    if (!marker) return;
     setBusy(provider);
     try {
       const res = await fetch(`/api/user-center/identities/${provider}`, {
         method: "DELETE",
-        headers: { satoken: token },
+        headers: { satoken: marker },
       });
       const body = await res.json();
       if (!res.ok || body.success === false) {

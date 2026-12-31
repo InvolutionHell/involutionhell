@@ -1,5 +1,6 @@
 "use client";
 
+import { getSessionMarker } from "@/lib/browser-session";
 import { useEditorStore } from "@/lib/editor-store";
 import { EditorMetadataForm } from "@/app/components/EditorMetadataForm";
 import {
@@ -62,7 +63,7 @@ export function EditorPageClient({ user }: EditorPageClientProps) {
     blobUrl: string,
     file: File,
     articleSlug: string,
-    token: string,
+    marker: string,
   ): Promise<{ blobUrl: string; publicUrl: string }> => {
     // 规范化 Content-Type：只取主 MIME（分号前）+ trim + 小写。
     // 服务端预签名 URL 绑的是规范化后的 ContentType，客户端 PUT 时必须 byte-exact 一致，
@@ -76,7 +77,7 @@ export function EditorPageClient({ user }: EditorPageClientProps) {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "x-satoken": token,
+        "x-satoken": marker,
       },
       body: JSON.stringify({
         filename: file.name,
@@ -143,15 +144,13 @@ export function EditorPageClient({ user }: EditorPageClientProps) {
       // updated 有防抖，图片和正文必须来自点击发布时的同一份快照。
       const snapshot = editorRef.current?.getSnapshot();
       if (!snapshot) throw new Error(t("errors.editorNotReady"));
-      const token = localStorage.getItem("satoken");
-      if (!token) throw new Error(t("errors.loginRequired"));
-      if (!matchesSession(user.id, token)) {
+      const marker = getSessionMarker();
+      if (!marker) throw new Error(t("errors.loginRequired"));
+      if (!matchesSession(user.id, marker)) {
         throw new Error(t("errors.sessionChanged"));
       }
       const stillPublishing = () =>
-        editorRef.current &&
-        isCurrentDraft() &&
-        localStorage.getItem("satoken") === token;
+        editorRef.current && isCurrentDraft() && getSessionMarker() === marker;
 
       let finalMarkdown = snapshot.markdown;
       const submitted = useEditorStore.getState();
@@ -163,7 +162,7 @@ export function EditorPageClient({ user }: EditorPageClientProps) {
 
       if (imageEntries.length > 0) {
         const uploadPromises = imageEntries.map(([blobUrl, file]) =>
-          uploadImage(blobUrl, file, articleSlug, token),
+          uploadImage(blobUrl, file, articleSlug, marker),
         );
         const uploadResults = await Promise.all(uploadPromises);
         if (!stillPublishing()) return;
@@ -188,8 +187,7 @@ export function EditorPageClient({ user }: EditorPageClientProps) {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          // rewrite 透传：后端 sa-token.token-name=satoken，需用 satoken 而非 x-satoken
-          satoken: token,
+          satoken: marker,
         },
         body: JSON.stringify(postRequest),
         signal: AbortSignal.timeout(30_000),

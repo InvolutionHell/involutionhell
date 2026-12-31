@@ -4,6 +4,7 @@ import { use, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useAuth } from "@/lib/use-auth";
+import { getSessionMarker } from "@/lib/browser-session";
 import { LinkCard } from "@/app/[locale]/feed/components/LinkCard";
 import type { ApiResponse, SharedLinkView } from "@/app/[locale]/feed/types";
 
@@ -14,7 +15,7 @@ import type { ApiResponse, SharedLinkView } from "@/app/[locale]/feed/types";
  *   - 本人登录：渲染自己所有状态的分享（PENDING / APPROVED / FLAGGED / ARCHIVED…）
  *   - 其他人访问：v1 暂时不展示列表，提示"仅本人可见"
  *
- * 为什么纯 client：列表需要 satoken 才能拉，SSR 没法带 header，就不费劲走 server fetch 了。
+ * 列表仅在客户端核验登录用户后携带会话标记拉取。
  * 将来如果要做公开展示别人的 APPROVED 分享，需要后端新增
  * GET /api/community/users/{username}/shares 再改这里（M8+ 的事）。
  */
@@ -65,7 +66,10 @@ export default function SharesPage({ params }: PageProps) {
     let aborted = false;
     (async () => {
       try {
+        const marker = getSessionMarker();
+        if (!marker) return;
         const res = await fetch("/api/community/links/mine", {
+          headers: { satoken: marker },
           cache: "no-store",
         });
         if (!res.ok) {
