@@ -1,4 +1,8 @@
 import type { Metadata } from "next";
+import { hasLocale } from "next-intl";
+import { setRequestLocale } from "next-intl/server";
+import { notFound } from "next/navigation";
+import { routing } from "@/i18n/routing";
 import { Header } from "@/app/components/Header";
 import { Footer } from "@/app/components/Footer";
 import { ContributorRow } from "@/app/components/rank/ContributorRow";
@@ -8,19 +12,31 @@ import { Suspense } from "react";
 import leaderboardData from "@/generated/site-leaderboard.json";
 
 // SEO: rank 页用 canonical + 稳定 title/description，避免 tab/window 参数造成重复索引
-export const metadata: Metadata = {
-  title: "贡献者排行榜 / Contributors Rank",
-  description:
-    "Involution Hell 社区贡献者排行榜 — 按文档 commits 实时统计。谁在写、谁在维护、本周最热文档。Realtime contributor leaderboard of the Involution Hell community.",
-  alternates: { canonical: "/rank" },
-  openGraph: {
-    title: "Contributors Rank · Involution Hell",
-    description:
-      "Realtime contributor leaderboard & hottest docs in the Involution Hell community.",
-    url: "/rank",
-    type: "website",
-  },
-};
+export async function generateMetadata({
+  params,
+}: Pick<PageProps, "params">): Promise<Metadata> {
+  const { locale } = await params;
+  if (!hasLocale(routing.locales, locale)) notFound();
+  setRequestLocale(locale);
+
+  const title = locale === "en" ? "Contributors Rank" : "贡献者排行榜";
+  const description =
+    locale === "en"
+      ? "Contributor leaderboard and popular documents from the Involution Hell open-source community."
+      : "Involution Hell 开源社区的贡献者排行榜、文档贡献统计和热门文档。";
+  const canonical = `/${locale}/rank`;
+  return {
+    title,
+    description,
+    alternates: { canonical },
+    openGraph: {
+      title: `${title} · Involution Hell`,
+      description,
+      url: canonical,
+      type: "website",
+    },
+  };
+}
 
 import { MAINTAINERS } from "@/lib/admins";
 
@@ -36,6 +52,7 @@ const rawRanks = leaderboardData as {
 const mockRanks = rawRanks.filter((user) => !MAINTAINERS.includes(user.name));
 
 interface PageProps {
+  params: Promise<{ locale: string }>;
   searchParams: Promise<{ tab?: string; window?: string }>;
 }
 
