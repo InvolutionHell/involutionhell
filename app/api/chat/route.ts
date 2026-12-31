@@ -1,6 +1,8 @@
 import { streamText, UIMessage, convertToModelMessages } from "ai";
 import { getModel, requiresApiKey, type AIProvider } from "@/lib/ai/models";
 import { buildSystemMessage } from "@/lib/ai/prompt";
+import { referenceContext, retrieveDocs } from "@/lib/ai/doc-retrieval";
+import { chatResponse, javaMessages } from "@/lib/ai/chat-bridge";
 import { source } from "@/lib/source";
 import { routing } from "@/i18n/routing";
 import { hasLocale } from "next-intl";
@@ -45,13 +47,32 @@ export async function POST(req: Request) {
     return Response.json({ error: "Invalid chat request" }, { status: 400 });
   }
 
+  // 两条推理路径共用本次检索，代理失败时不重查。原始消息供历史保存，不能混入检索资料。
+  let references: Promise<string> | undefined;
+  const docsForTurn = () =>
+    (references ??= retrieveDocs(body.messages, body.pageContext).then(
+      referenceContext,
+    ));
+
   // Java 流式接口只支持站点模型。自带密钥的对话直接由所选服务商处理。
   const satoken = req.headers.get("x-satoken");
-  if (satoken && (body.provider ?? "intern") === "intern" && !body.apiKey) {
+  const proxyMessages =
+    satoken && (body.provider ?? "intern") === "intern" && !body.apiKey
+      ? javaMessages(body.messages)
+      : null;
+  if (satoken && proxyMessages) {
     try {
       const backendUrl = process.env.BACKEND_URL;
       if (!backendUrl) throw new Error("BACKEND_URL is not configured.");
 
+      const docs = await docsForTurn();
+      if (docs) {
+        // 仅添加站点生成的提示和公开文档，不转发浏览器传入的系统提示、页面原文或模型密钥。
+        proxyMessages.unshift({
+          role: "system",
+          content: buildSystemMessage() + docs,
+        });
+      }
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 5000); // 5秒超时
 
@@ -64,7 +85,7 @@ export async function POST(req: Request) {
             "Content-Type": "application/json",
             satoken,
           },
-          body: JSON.stringify({ messages: body.messages }),
+          body: JSON.stringify({ messages: proxyMessages }),
           redirect: "error",
           signal: controller.signal,
         });
@@ -73,23 +94,10 @@ export async function POST(req: Request) {
         clearTimeout(timeoutId);
       }
 
-      // 如果 Java 后端返回成功，则直接把它的流传回浏览器，提前结束
-      if (proxyRes.ok && proxyRes.body) {
-        console.log(
-          "[Chat Fallback Proxy] 🚀 Java Backend responded successfully. Piping stream...",
-        );
-        return new Response(proxyRes.body, {
-          headers: {
-            "Content-Type":
-              proxyRes.headers.get("Content-Type") ||
-              "text/plain; charset=utf-8",
-          },
-        });
-      } else {
-        console.warn(
-          `[Chat Fallback Proxy] ⚠️ Java Backend returned status: ${proxyRes.status}, fallback to local Next.js inference.`,
-        );
-      }
+      const reply = proxyRes.ok ? chatResponse(proxyRes) : null;
+      if (reply) return reply;
+      await proxyRes.body?.cancel();
+      console.warn("[Chat] 后端未返回可用的回复流，使用站点模型。");
     } catch {
       console.warn("[Chat Fallback Proxy] 后端暂不可用，改用站点模型。");
     }
@@ -165,7 +173,8 @@ export async function POST(req: Request) {
     }
 
     // 构建系统消息，包含页面上下文
-    const systemMessage = buildSystemMessage(system, pageContext);
+    const systemMessage =
+      buildSystemMessage(system, pageContext) + (await docsForTurn());
 
     // 根据Provider获取 AI 模型实例
     const model = getModel(
