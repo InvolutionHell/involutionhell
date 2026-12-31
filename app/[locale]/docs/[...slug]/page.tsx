@@ -1,12 +1,13 @@
-import { source } from "@/lib/source";
+import { getDocLocale, getPublishedDocLocales, source } from "@/lib/source";
+import { docPathname } from "@/lib/doc-entry";
 import { safeJsonLdString } from "@/lib/json-ld";
 import { SITE_URL } from "@/lib/site-url";
-import { docCardImage } from "@/lib/doc-card";
+import { docCard } from "@/lib/doc-card";
 import { ensureSeoDescription } from "@/lib/seo-description";
 import { DocsPage, DocsBody } from "fumadocs-ui/page";
 import { notFound, permanentRedirect } from "next/navigation";
 import type { Metadata } from "next";
-import { setRequestLocale } from "next-intl/server";
+import { getTranslations, setRequestLocale } from "next-intl/server";
 import { hasLocale } from "next-intl";
 import { getMDXComponents } from "@/mdx-components";
 import { GiscusComments } from "@/app/components/GiscusComments";
@@ -123,11 +124,13 @@ export default async function DocPage({ params }: Param) {
     getDocContributorsByDocId(docIdFromPage);
   const Mdx = page.data.body;
 
-  // SEO 结构化数据：URL 含 locale 前缀
-  const slugPath = (slug ?? []).join("/");
-  const docUrl = slugPath
-    ? `${SITE_URL}/${locale}/docs/${slugPath}`
-    : `${SITE_URL}/${locale}/docs`;
+  const contentLocale = getDocLocale(page.path);
+  const fallbackNotice =
+    contentLocale !== locale
+      ? (await getTranslations("docs"))("translationFallback")
+      : null;
+
+  const docUrl = `${SITE_URL}/${contentLocale}${docPathname(page.slugs)}`;
 
   // JSON-LD description 同步走兜底：避免结构化数据里出现空字符串，否则
   // Google Rich Results 测试会 warning。与 generateMetadata 里的逻辑一致。
@@ -137,7 +140,7 @@ export default async function DocPage({ params }: Param) {
     description: page.data.description,
     title: page.data.title,
     sectionPath: sectionPathForJsonLd,
-    locale,
+    locale: contentLocale,
   });
 
   // TechArticle: 让 docs 在 Google 搜索结果上更可能展示为技术文章卡片
@@ -147,7 +150,8 @@ export default async function DocPage({ params }: Param) {
     headline: page.data.title,
     description: articleDescription,
     url: docUrl,
-    inLanguage: locale === "en" ? "en-US" : "zh-CN",
+    inLanguage: contentLocale === "en" ? "en-US" : "zh-CN",
+    image: docCard(page)?.image.url,
     publisher: {
       "@type": "Organization",
       name: "Involution Hell",
@@ -189,6 +193,14 @@ export default async function DocPage({ params }: Param) {
       />
       <DocsPage toc={page.data.toc}>
         <DocsBody>
+          {fallbackNotice && (
+            <p
+              role="note"
+              className="mb-6 rounded-md border border-border bg-muted px-4 py-3 text-sm"
+            >
+              {fallbackNotice}
+            </p>
+          )}
           <div className="mb-6 flex flex-col gap-3 border-b border-border pb-6 md:mb-8 md:flex-row md:items-start md:justify-between">
             <h1 className="text-3xl font-extrabold tracking-tight md:text-4xl">
               {page.data.title}
@@ -253,23 +265,16 @@ export async function generateMetadata({ params }: Param): Promise<Metadata> {
     notFound();
   }
 
-  // canonical: 当前 locale 的本语言 URL（每个语言独立 canonical，避免 zh/en
-  // 互相竞争 PageRank）。
-  const slugPath = (slug ?? []).join("/");
-  const canonical = slugPath
-    ? `/${locale}/docs/${slugPath}`
-    : `/${locale}/docs`;
-
-  // hreflang：告诉 Google 同一文档的另一语言 URL 在哪。
+  const contentLocale = getDocLocale(page.path);
+  const pathname = docPathname(page.slugs);
+  const canonical = `/${contentLocale}${pathname}`;
   const langs: Record<string, string> = {};
-  for (const l of routing.locales) {
-    const url = slugPath ? `/${l}/docs/${slugPath}` : `/${l}/docs`;
-    langs[l === "en" ? "en-US" : "zh-CN"] = url;
+  for (const l of getPublishedDocLocales(page.slugs)) {
+    langs[l === "en" ? "en-US" : "zh-CN"] = `/${l}${pathname}`;
   }
-  langs["x-default"] = `/${routing.defaultLocale}/docs/${slugPath}`.replace(
-    /\/$/,
-    "",
-  );
+  if (langs["zh-CN"] || langs["en-US"]) {
+    langs["x-default"] = langs["zh-CN"] ?? langs["en-US"];
+  }
 
   // SEO description 兜底：page.data.description 可能为 undefined/空/极短
   // （96 个 leetcode 题解完全没 description，67 个空，35 个 < 20 字符）。
@@ -282,25 +287,26 @@ export async function generateMetadata({ params }: Param): Promise<Metadata> {
     description: page.data.description,
     title: page.data.title,
     sectionPath,
-    locale,
+    locale: contentLocale,
   });
 
-  const image = docCardImage(locale, page.slugs, page.data.title);
+  const card = docCard(page);
+  const images = card ? [card.image] : [];
   return {
     title: page.data.title,
     description: safeDescription,
     alternates: { canonical, languages: langs },
     openGraph: {
       type: "article",
-      images: [image],
+      images,
       title: page.data.title,
       description: safeDescription,
       url: canonical,
-      locale: locale === "en" ? "en_US" : "zh_CN",
+      locale: contentLocale === "en" ? "en_US" : "zh_CN",
     },
     twitter: {
       card: "summary_large_image",
-      images: [image],
+      images,
       title: page.data.title,
       description: safeDescription,
     },

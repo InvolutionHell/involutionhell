@@ -66,14 +66,23 @@ async function fetchEvents(): Promise<EventView[]> {
   }
 }
 
-export const metadata: Metadata = {
-  title: "活动 · Involution Hell",
-  description:
-    "Coffee Chat、Mock Interview、Career Journey、Open.Onion 等社群活动汇总，直播入口和历史回放一站式。",
-};
-
 interface Props {
   params: Promise<{ locale: string }>;
+}
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { locale } = await params;
+  if (!hasLocale(routing.locales, locale)) notFound();
+  setRequestLocale(locale);
+
+  return {
+    title: locale === "en" ? "Community Events" : "社群活动",
+    description:
+      locale === "en"
+        ? "Coffee Chat, Mock Interview, Career Journey and Open.Onion community events, upcoming sessions and past replays. Event details are shown in their original language."
+        : "Coffee Chat、Mock Interview、Career Journey、Open.Onion 等社群活动汇总，直播入口和历史回放一站式。",
+    alternates: { canonical: `/${locale}/events` },
+  };
 }
 
 export default async function EventsListPage({ params }: Props) {

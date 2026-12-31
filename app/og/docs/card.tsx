@@ -1,12 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ImageResponse } from "next/og";
-import type { PageData } from "@/app/types/doc";
-import { cardSize } from "@/lib/doc-card";
-import {
-  getDocContributorsByDocId,
-  getDocContributorsByPath,
-} from "@/lib/contributors";
+import { cardSize, type DocCard } from "@/lib/doc-card";
 
 const fonts = [
   {
@@ -29,20 +24,10 @@ const logo = readFileSync(
   join(process.cwd(), "public/logo/logoInDark.svg"),
 ).toString("base64");
 
-export function renderDocCard(
-  locale: string,
-  page: { slugs: string[]; path: string; data: PageData & { title: string } },
-) {
-  const { title, docId, frontmatter } = page.data;
-  const entry =
-    getDocContributorsByPath(page.path) ??
-    getDocContributorsByDocId(docId ?? frontmatter?.docId);
-  const contributors = entry?.contributors ?? [];
-  const first = contributors[0];
-  const author = first?.login ? `@${first.login}` : `#${first?.githubId}`;
+export function renderDocCard({ locale, title, slugs, credit }: DocCard) {
   const breadcrumb = [
     "Docs",
-    ...page.slugs.slice(0, -1).map(decodeURIComponent),
+    ...slugs.slice(0, -1).map(decodeURIComponent),
   ].join("  /  ");
   const length = title.replace(/[^ -~]/g, "xx").length;
   return new ImageResponse(
@@ -106,13 +91,7 @@ export function renderDocCard(
           }}
         >
           <span>involutionhell.com</span>
-          {first && (
-            <span>
-              {contributors.length > 1
-                ? `${author} +${contributors.length - 1}`
-                : author}
-            </span>
-          )}
+          {credit && <span>{credit}</span>}
         </div>
       </div>
     ),

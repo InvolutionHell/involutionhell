@@ -32,37 +32,22 @@ interface ChatRequest {
 import { resolveUserId } from "@/lib/server-auth";
 
 export async function POST(req: Request) {
-  // 0. Rate limit：免费模型 GLM-4.6V-Flash 并发极低（≈ 5），
-  //    单用户开几个 tab 就能打爆。per-IP 滑动窗口限流先挡一层。
-  //    （L2 防护；如果 Upstash env 漏配会自动降级为放行+warn）
-  //
-  //    预读 body 判断是否带图（hasImage=true 会触发更严的 5 req/60s 窗口）。
-  //    为此多克一次请求，后续 proxyReq/req.json() 仍可独立读（Copilot CR #4）。
-  let hasImage = false;
+  // 只解析一次请求。携带图片时使用更严格的限流窗口，格式错误的请求同样计入限流。
+  let body: ChatRequest | null = null;
   try {
-    const body = (await req.clone().json()) as Partial<ChatRequest>;
-    hasImage = messagesHaveImage(body.messages);
+    body = await req.json();
   } catch {
-    // body 不是合法 JSON：按无图处理，继续让下游的 req.json() 去报真正的错
+    // 限流后统一返回无效请求。
   }
-  const rl = await limitChat(req, hasImage);
+  const rl = await limitChat(req, messagesHaveImage(body?.messages));
   if (!rl.success) return rateLimitResponse(rl);
+  if (!body || !Array.isArray(body.messages)) {
+    return Response.json({ error: "Invalid chat request" }, { status: 400 });
+  }
 
-  // 1. 克隆请求，因为如果代理失败，后面的代码还需要读取 req.json()
-  const proxyReq = req.clone();
-
-  // ====== 尝试优雅降级代理到 Java 后端 ======
-  // Java 后端 /openai/responses/stream 带 @SaCheckLogin，匿名请求必 401；
-  // 直接跳过代理省掉 5s 超时，也避免 401 文案被上游误显示为"unauthorized"。
-  // 匿名分支走显式 if 短路，不进 try/catch —— 否则每个匿名请求都会被 catch
-  // 打成 "Java Backend unavailable" 带 stack 的 warn，生产日志会刷爆
-  // （Copilot CR #1）。
+  // Java 流式接口只支持站点模型。自带密钥的对话直接由所选服务商处理。
   const satoken = req.headers.get("x-satoken");
-  if (!satoken) {
-    console.log(
-      "[Chat Fallback Proxy] ⏭️  Anonymous request, skip backend proxy, use local inference.",
-    );
-  } else {
+  if (satoken && (body.provider ?? "intern") === "intern" && !body.apiKey) {
     try {
       const backendUrl = process.env.BACKEND_URL;
       if (!backendUrl) throw new Error("BACKEND_URL is not configured.");
@@ -70,17 +55,17 @@ export async function POST(req: Request) {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 5000); // 5秒超时
 
-      // 原封不动把前端的参数丢给 Java
+      // 按后端请求模型白名单构造，避免透传密钥、页面上下文等额外字段。
       let proxyRes: Response;
       try {
         proxyRes = await fetch(`${backendUrl}/openai/responses/stream`, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            // 浏览器侧用 x-satoken 传递 token，转发给后端时改回后端期望的 satoken
             satoken,
           },
-          body: await proxyReq.text(),
+          body: JSON.stringify({ messages: body.messages }),
+          redirect: "error",
           signal: controller.signal,
         });
       } finally {
@@ -105,17 +90,13 @@ export async function POST(req: Request) {
           `[Chat Fallback Proxy] ⚠️ Java Backend returned status: ${proxyRes.status}, fallback to local Next.js inference.`,
         );
       }
-    } catch (error) {
-      console.warn(
-        `[Chat Fallback Proxy] ❌ Java Backend unavailable or timed out, fallback to local Next.js inference. Error:`,
-        error,
-      );
+    } catch {
+      console.warn("[Chat Fallback Proxy] 后端暂不可用，改用站点模型。");
     }
   }
   // ====== 代理失败/匿名短路，继续往下走，启用备选方案（本地直连 AI）======
 
   try {
-    // 先把 body 消费掉，再并行验证用户身份
     const {
       messages,
       system,
@@ -123,13 +104,16 @@ export async function POST(req: Request) {
       provider = "intern", // 默认使用书生模型
       apiKey,
       chatId,
-    }: ChatRequest = await req.json();
+    } = body;
 
     // 并行解析用户身份（不阻塞主流程，失败静默降级为匿名）
     const userIdPromise = resolveUserId(req);
 
     // 对指定Provider验证key是否存在
-    if (requiresApiKey(provider) && (!apiKey || apiKey.trim() === "")) {
+    if (
+      requiresApiKey(provider) &&
+      (typeof apiKey !== "string" || apiKey.trim() === "")
+    ) {
       return Response.json(
         {
           error:
@@ -184,7 +168,10 @@ export async function POST(req: Request) {
     const systemMessage = buildSystemMessage(system, pageContext);
 
     // 根据Provider获取 AI 模型实例
-    const model = getModel(provider, apiKey);
+    const model = getModel(
+      provider,
+      provider === "intern" ? undefined : apiKey,
+    );
 
     const effectiveChatId = chatId || crypto.randomUUID();
 
@@ -193,6 +180,8 @@ export async function POST(req: Request) {
       model: model,
       system: systemMessage,
       messages: await convertToModelMessages(messages || []),
+      // 第三方错误可能包含请求头、提示词或密钥，不使用 SDK 的默认错误日志。
+      onError: () => console.error("生成对话回复失败。"),
       onFinish: async ({ text }) => {
         // 2026-04-17 起对话历史改由后端 /api/chat/sessions/save 统一持久化（事务保证
         // Chat + Message 一起落库）。原本 prisma 直连 Neon 的方案在 Neon → 自建 PG
@@ -236,6 +225,7 @@ export async function POST(req: Request) {
               "Content-Type": "application/json",
               ...(satoken ? { satoken } : {}),
             },
+            redirect: "error",
             body: JSON.stringify({
               chatId: effectiveChatId,
               userMessage: userContent,
@@ -244,22 +234,24 @@ export async function POST(req: Request) {
           });
           if (!resp.ok) {
             console.warn(
-              `[Chat History] backend save returned ${resp.status}, history may be lost for chat ${effectiveChatId}`,
+              `[Chat History] backend save returned ${resp.status}, history may be lost`,
             );
           }
-        } catch (error) {
-          console.error("Failed to save chat history:", error);
+        } catch {
+          console.error("保存对话历史失败。");
         }
       },
     });
 
-    return result.toUIMessageStreamResponse();
+    return result.toUIMessageStreamResponse({
+      onError: () => "Failed to process chat request",
+    });
   } catch (error) {
-    console.error("Chat API error:", error);
+    console.error("处理对话请求失败。");
 
     // 处理特定模型创建错误
     if (error instanceof Error && error.message.includes("API key")) {
-      return Response.json({ error: error.message }, { status: 400 });
+      return Response.json({ error: "Invalid API key" }, { status: 400 });
     }
 
     // 识别上游（智谱 GLM）限流/欠费/鉴权错误，给出结构化 code 让前端友好提示。
