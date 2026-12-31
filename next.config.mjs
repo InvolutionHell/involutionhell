@@ -30,6 +30,11 @@ const withMDX = createMDX({
 });
 const withNextIntl = createNextIntlPlugin("./i18n/request.ts");
 
+function httpsOrigin(value) {
+  const url = URL.canParse(value) ? new URL(value) : null;
+  return url?.protocol === "https:" ? url.origin : "";
+}
+
 /** @type {import('next').NextConfig} */
 const config = {
   reactStrictMode: true,
@@ -357,7 +362,56 @@ const config = {
     ];
   },
   async headers() {
+    const reportOnlyCsp = [
+      "default-src 'self'",
+      "base-uri 'self'",
+      "object-src 'none'",
+      "frame-ancestors 'self'",
+      // Next.js 引导、主题初始化和 GA 都有内联脚本。
+      "script-src 'self' 'unsafe-inline' https://www.googletagmanager.com https://umami.involutionhell.com https://giscus.app",
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+      "font-src 'self' data: https://fonts.gstatic.com",
+      "frame-src 'self' https://giscus.app https://youtube.com https://*.youtube.com https://youtube-nocookie.com https://*.youtube-nocookie.com",
+      [
+        "img-src 'self' data: blob:",
+        ...config.images.remotePatterns.map(
+          ({ hostname }) => `https://${hostname}`,
+        ),
+        // 社区分享和审核页用原生图片展示微信封面，不经过 next/image。
+        "https://mmbiz.qpic.cn",
+        "https://github.com https://assets.leetcode.com https://assets.leetcode-cn.com",
+        "https://*.google-analytics.com https://*.googletagmanager.com",
+        httpsOrigin(process.env.R2_PUBLIC_URL),
+      ]
+        .filter(Boolean)
+        .join(" "),
+      [
+        "connect-src 'self' https://api.zotero.org https://*.r2.cloudflarestorage.com",
+        "https://umami.involutionhell.com https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com",
+        httpsOrigin(process.env.NEXT_PUBLIC_SENTRY_DSN),
+      ]
+        .filter(Boolean)
+        .join(" "),
+      // 保留报告组供浏览器本地观察，不注册 Reporting-Endpoints，不上传明细。
+      "report-to csp",
+    ].join("; ");
+
     return [
+      {
+        // 同名响应头以后匹配的规则为准，SSO 的 DENY 必须排在全站规则之后。
+        source: "/:path*",
+        headers: [
+          { key: "X-Frame-Options", value: "SAMEORIGIN" },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          {
+            key: "Permissions-Policy",
+            value: "camera=(), microphone=(), geolocation=()",
+          },
+          { key: "Strict-Transport-Security", value: "max-age=31536000" },
+          { key: "Content-Security-Policy-Report-Only", value: reportOnlyCsp },
+        ],
+      },
       {
         // IH 通行证授权页不许被别的网站嵌进 iframe：防点击劫持骗已登录的访客点「继续」，
         // 替攻击者发起的登录签出授权码（见 lib/sso.ts、后端 SECURITY.md 的 INV-010）
