@@ -26,6 +26,22 @@ vi.mock("@/.source", () => {
     doc("guide/both/index.en.mdx", "Translated"),
     doc("guide/only.en.md", "English only"),
     doc("guide/Counting Stars.en.md", "Counting Stars"),
+    doc(
+      "career/interview-prep/leetcode/Counting Stars-Inter-Uni Programming Contest.md",
+      "Retired Chinese alias",
+    ),
+    doc(
+      "career/interview-prep/leetcode/Counting Stars-Inter-Uni Programming Contest.en.md",
+      "Retired English alias",
+    ),
+    doc(
+      "career/interview-prep/leetcode/counting-stars-inter-uni-programming-contest.zh.md",
+      "Current Chinese edition",
+    ),
+    doc(
+      "career/interview-prep/leetcode/counting-stars-inter-uni-programming-contest.en.md",
+      "Current English edition",
+    ),
     doc("guide/draft.md", "已发布"),
     doc("guide/draft.en.md", "Draft", { draft: true }),
   ];
@@ -168,6 +184,43 @@ describe("文档语言回退", () => {
     expect(sitemap()).toContainEqual(
       expect.objectContaining({ url: SITE_URL + path }),
     );
+  });
+
+  it("only publishes the current Counting Stars document in both languages", async () => {
+    const prefix = ["career", "interview-prep", "leetcode"];
+    const legacy = [...prefix, "Counting%20Stars-Inter-Uni%20Programming%20Contest"];
+    const current = [...prefix, "counting-stars-inter-uni-programming-contest"];
+    const oldPath = "/docs/" + legacy.join("/");
+    const newPath = "/docs/" + current.join("/");
+    const entries = sitemap();
+    const params = await generateStaticParams();
+
+    for (const locale of ["zh", "en"] as const) {
+      expect(source.getPage(legacy, locale)).toBeUndefined();
+      expect(source.getPage(current, locale)?.data.title).toBe(
+        locale === "zh" ? "Current Chinese edition" : "Current English edition",
+      );
+      expect(source.getPages(locale).map((page) => page.slugs)).not.toContainEqual(
+        legacy,
+      );
+      expect(JSON.stringify(source.getPageTree(locale))).not.toContain(
+        "Retired",
+      );
+      expect(params).not.toContainEqual({ locale, slug: legacy });
+      expect(params).toContainEqual({ locale, slug: current });
+      expect(entries.some((entry) => entry.url === `${SITE_URL}/${locale}${oldPath}`)).toBe(false);
+      const entry = entries.find(
+        (entry) => entry.url === `${SITE_URL}/${locale}${newPath}`,
+      );
+      expect(entry?.alternates?.languages).toEqual({
+        "zh-CN": `${SITE_URL}/zh${newPath}`,
+        "en-US": `${SITE_URL}/en${newPath}`,
+      });
+      const metadata = await generateMetadata({
+        params: Promise.resolve({ locale, slug: current }),
+      });
+      expect(metadata.alternates?.canonical).toBe(`/${locale}${newPath}`);
+    }
   });
 
   it("sitemap 的条目和语言链接都只列真实发布的版本", () => {
