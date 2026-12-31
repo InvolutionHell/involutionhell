@@ -1,5 +1,11 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -12,9 +18,10 @@ const oldPath = "content/docs/原文 1.md";
 const newPath = "content/docs/新文 2.md";
 const scripts = resolve("scripts");
 // 预提交钩子会传入外层仓库和索引位置，临时仓库必须独立。
-const env = Object.fromEntries(
-  Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")),
-);
+const env = { ...process.env };
+for (const name of Object.keys(env)) {
+  if (name.startsWith("GIT_")) delete env[name];
+}
 
 function git(cwd: string, ...args: string[]) {
   execFileSync("git", ["-c", "core.hooksPath=", ...args], {
@@ -38,7 +45,15 @@ beforeAll(() => {
   git(source, "config", "user.name", "CI");
   git(source, "config", "user.email", "ci@example.invalid");
   git(source, "config", "commit.gpgsign", "false");
-  writeFileSync(join(source, "next.config.mjs"), "export default {};");
+  writeFileSync(
+    join(source, "next.config.mjs"),
+    `
+    export default {
+      async headers() { return [{ source: "/:path*", headers: [] }]; },
+      async rewrites() { return [{ source: "/docs/:path*", destination: "/api/:path*" }]; },
+    };
+  `,
+  );
   writeFileSync(join(source, oldPath), "---\ntitle: 示例\n---\n");
   git(source, "add", ".");
   git(source, "commit", "-m", "基线");
@@ -58,10 +73,33 @@ it("单层克隆也能拦截改名后缺少摘要的中文文档", () => {
   expect(result.stderr).toContain(newPath);
 }, 15000);
 
-it("同一合并提交能识别旧中文路径缺少重定向", () => {
+it("全站响应头和代理规则不能掩盖旧中文路径缺少重定向", () => {
   const result = check("check-doc-paths.mjs");
   expect(result.status).toBe(1);
   expect(result.stderr).toContain(oldPath);
+}, 15000);
+
+it("接受由配置函数生成的真实重定向", () => {
+  const config = join(checkout, "next.config.mjs");
+  const original = readFileSync(config);
+  try {
+    writeFileSync(
+      config,
+      `
+      const paths = ["/docs/原文 1"];
+      export default {
+        async redirects() {
+          return paths.map(source => ({ source, destination: "/docs/new", statusCode: 301 }));
+        },
+      };
+    `,
+    );
+    const result = check("check-doc-paths.mjs");
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("redirect 已覆盖");
+  } finally {
+    writeFileSync(config, original);
+  }
 }, 15000);
 
 it.each(["check-doc-paths.mjs", "check-frontmatter-description.mjs"])(
