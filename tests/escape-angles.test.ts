@@ -15,6 +15,25 @@ describe("escapeAngles", () => {
     expect(escapeAngles(input)).toBe(input);
   });
 
+  it("正文中的占位符样例不被代码块覆盖，也不被替换为 undefined", () => {
+    const input = [
+      "__CODE_BLOCK_0__ 和 __CODE_BLOCK_123__",
+      "示例 `<2>`，正文 <1,2>，__CODE_BLOCK__0__",
+      "```md",
+      "__CODE_BLOCK_1__ <3>",
+      "```",
+    ].join("\n");
+    const expected = input.replace("<1,2>", "&lt;1,2&gt;");
+    expect(escapeAngles(input)).toBe(expected);
+    expect(escapeAngles(expected)).toBe(expected);
+    expect(escapeAngles("__CODE_BLOCK_0__")).toBe("__CODE_BLOCK_0__");
+  });
+
+  it("围栏两侧未闭合的行内反引号不会导致代码块被占位符替换", () => {
+    const input = "`abc\n```md\n<2>\n```\ndef`";
+    expect(escapeAngles(input)).toBe(input);
+  });
+
   it("混合 MDX 仅转义正文，重复执行保持相同输出", () => {
     const input = [
       "---",
