@@ -38,34 +38,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { execSync } from "node:child_process";
 import matter from "gray-matter";
+import {
+  isDescriptionExempt,
+  MIN_DESCRIPTION_LENGTH as MIN_LENGTH,
+} from "../lib/docs-description.mjs";
 
 const ROOT = process.cwd();
 const DOCS_DIR = path.join(ROOT, "content", "docs");
-
-/**
- * 最短 description 字符数。
- * 60 是保守值：Bing 推荐 150-160，但严苛的话所有新 PR 会被拦。先 60 让贡献者适应。
- * Layer 1 代码兜底会进一步把太短的拼到 80+，所以最终用户看到的搜索摘要不会真的过短。
- */
-const MIN_LENGTH = 60;
-
-/**
- * 豁免路径前缀。这些目录下的 MDX 不强制写 description：
- *   - leetcode/: 96 个题解程序化导入，没人会手写；Layer 1 兜底已用 title+面包屑生成可用摘要
- */
-const EXEMPT_PATH_PREFIXES = ["content/docs/career/interview-prep/leetcode/"];
-
-/**
- * 豁免文件后缀。
- *   - _translated.md: 机翻产物，原文 description 不一定能直接译过来；豁免后等人工 review 时补
- */
-const EXEMPT_FILE_SUFFIXES = ["_translated.md", "_translated.mdx"];
-
-function isExempt(relPath) {
-  if (EXEMPT_PATH_PREFIXES.some((p) => relPath.startsWith(p))) return true;
-  if (EXEMPT_FILE_SUFFIXES.some((s) => relPath.endsWith(s))) return true;
-  return false;
-}
 
 /**
  * 解析 mdx 文件返回 { description, hasField }。
@@ -187,14 +166,6 @@ function emitError({ file, message, line = 1 }) {
   }
 }
 
-function emitWarning({ file, message }) {
-  if (process.env.GITHUB_ACTIONS) {
-    console.warn(`::warning file=${file}::${message}`);
-  } else {
-    console.warn(`  ⚠ ${file}: ${message}`);
-  }
-}
-
 function main() {
   const args = new Set(process.argv.slice(2));
   const mode = args.has("--all") ? "all" : "changed";
@@ -225,7 +196,7 @@ function main() {
   };
 
   for (const rel of files) {
-    if (isExempt(rel)) {
+    if (isDescriptionExempt(rel)) {
       stats.exempt++;
       continue;
     }

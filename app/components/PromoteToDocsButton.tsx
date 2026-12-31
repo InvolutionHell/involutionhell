@@ -3,8 +3,10 @@
 import { type FormEvent, useState } from "react";
 import { useTranslations } from "next-intl";
 import { DocsDestinationForm } from "@/app/components/DocsDestinationForm";
+import { MIN_DESCRIPTION_LENGTH } from "@/lib/docs-description.mjs";
 import { githubConstants } from "@/lib/github";
 import {
+  needsDescriptionHint,
   openDocsDraft,
   recordPostPullRequest,
   type PostDraft,
@@ -49,8 +51,11 @@ export function PromoteToDocsButton({
       }
       setPrUrl(link);
       closeForm();
-    } catch {
-      setError(t("saveFailed"));
+    } catch (err) {
+      const timedOut =
+        err instanceof Error &&
+        (err.name === "TimeoutError" || err.name === "AbortError");
+      setError(t(timedOut ? "saveTimedOut" : "saveFailed"));
     } finally {
       setSaving(false);
     }
@@ -60,6 +65,11 @@ export function PromoteToDocsButton({
     return (
       <div className="flex min-w-0 max-w-sm flex-col gap-2">
         <DocsDestinationForm onChange={setDestinationPath} />
+        {needsDescriptionHint(destinationPath, post) && (
+          <p role="status" className="text-sm text-muted-foreground">
+            {t("descriptionHint", { minimum: MIN_DESCRIPTION_LENGTH })}
+          </p>
+        )}
         <div className="flex gap-2">
           <button
             type="button"

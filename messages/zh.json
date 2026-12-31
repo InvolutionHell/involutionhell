@@ -232,11 +232,13 @@
     "submit": "收录进知识库",
     "cancel": "取消",
     "openGithub": "确认，打开 GitHub",
+    "descriptionHint": "可以先打开草稿。在 GitHub 提交前，请将文件顶部的 description 补足至 {minimum} 个字符。",
     "prLabel": "在 GitHub 创建 PR 后，粘贴链接以记录投稿",
     "save": "保存 PR 链接",
     "saving": "保存中…",
     "invalidUrl": "请填写本仓库的 GitHub PR 链接",
     "saveFailed": "保存失败，请稍后重试",
+    "saveTimedOut": "保存超时，暂时无法确认结果。你可以重试或刷新页面核对链接。",
     "view": "查看投稿 PR",
     "resubmit": "重新投稿"
   },

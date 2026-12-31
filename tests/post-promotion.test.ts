@@ -1,12 +1,20 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { isDescriptionExempt } from "@/lib/docs-description.mjs";
 import { githubConstants, normalizeDocsPullRequestUrl } from "@/lib/github";
-import { openDocsDraft, recordPostPullRequest } from "@/lib/post-promotion";
+import {
+  needsDescriptionHint,
+  openDocsDraft,
+  recordPostPullRequest,
+} from "@/lib/post-promotion";
 
 const repo = githubConstants.repoBaseUrl;
 const prUrl = `${repo}/pull/123`;
 const draftUrl = `${repo}/new/main/content/docs/test?filename=post.md&value=body`;
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 describe("知识库投稿", () => {
   it("打开草稿后可改选目录重试，两次均不写入投稿记录", () => {
@@ -35,6 +43,59 @@ describe("知识库投稿", () => {
       expect(url.searchParams.get("value")).toContain("\n\n正文");
     }
   });
+
+  it("摘要不足也能打开草稿，保留首行代码缩进和原摘要", () => {
+    const open = vi.fn();
+    vi.stubGlobal("window", { open });
+    const post = {
+      title: "代码示例",
+      description: "简介",
+      tags: [],
+      contentMd: "    const a = 1;\n    const b = 2;",
+    };
+
+    expect(needsDescriptionHint("learn/cs", post)).toBe(true);
+    openDocsDraft("learn/cs", post);
+    const value = new URL(open.mock.calls[0][0]).searchParams.get("value");
+    expect(value).toContain('description: "简介"');
+    expect(value).toContain(`---\n\n${post.contentMd}`);
+  });
+
+  it.each([
+    ["", null, false],
+    ["learn/cs", null, true],
+    ["learn/cs", ` ${"文".repeat(59)} `, true],
+    ["learn/cs", "文".repeat(60), false],
+    ["career/interview-prep/leetcode", "", false],
+    ["career/interview-prep/leetcode-extra", "", true],
+  ] as const)(
+    "按投稿目录和去除两端空白后的摘要判断提示 %s %s",
+    (dir, description, expected) => {
+      expect(
+        needsDescriptionHint(dir, {
+          title: "示例",
+          description,
+          tags: [],
+          contentMd: "正文",
+        }),
+      ).toBe(expected);
+    },
+  );
+
+  it.each([
+    ["career/interview-prep/leetcode/1.md", true],
+    ["career/interview-prep/leetcode-extra/1.md", false],
+    ["learn/cs/a_translated.md", true],
+    ["learn/cs/a_translated.mdx", true],
+    ["learn/cs/a.md", false],
+  ] as const)(
+    "文档检查在 Windows 和 Unix 路径下豁免规则一致 %s",
+    (path, exempt) => {
+      const rel = `content/docs/${path}`;
+      expect(isDescriptionExempt(rel)).toBe(exempt);
+      expect(isDescriptionExempt(rel.replaceAll("/", "\\"))).toBe(exempt);
+    },
+  );
 
   it.each([
     draftUrl,
@@ -65,7 +126,35 @@ describe("知识库投稿", () => {
       method: "POST",
       headers: { "Content-Type": "application/json", satoken: "test-token" },
       body: JSON.stringify({ prUrl }),
+      signal: expect.any(AbortSignal),
     });
+  });
+
+  it("保存超时后可用同一链接再次提交", async () => {
+    const controller = new AbortController();
+    const timeout = vi
+      .spyOn(AbortSignal, "timeout")
+      .mockReturnValueOnce(controller.signal);
+    const fetch = vi
+      .fn()
+      .mockImplementationOnce(
+        (_url: string, { signal }: { signal: AbortSignal }) =>
+          new Promise<Response>((_, reject) => {
+            signal.addEventListener("abort", () => reject(signal.reason), {
+              once: true,
+            });
+          }),
+      )
+      .mockResolvedValueOnce(Response.json({ success: true }));
+    vi.stubGlobal("fetch", fetch);
+    vi.stubGlobal("localStorage", { getItem: () => null });
+
+    const pending = recordPostPullRequest(7, prUrl);
+    expect(timeout).toHaveBeenCalledWith(30_000);
+    controller.abort(new DOMException("保存超时", "TimeoutError"));
+    await expect(pending).rejects.toMatchObject({ name: "TimeoutError" });
+    await expect(recordPostPullRequest(7, prUrl)).resolves.toBe(prUrl);
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
 
   it.each([

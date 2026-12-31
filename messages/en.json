@@ -232,11 +232,13 @@
     "submit": "Submit to the knowledge base",
     "cancel": "Cancel",
     "openGithub": "Open GitHub",
+    "descriptionHint": "You can open the draft now. Before committing on GitHub, expand the description at the top of the file to at least {minimum} characters.",
     "prLabel": "After creating a pull request on GitHub, paste its link here.",
     "save": "Save PR link",
     "saving": "Saving…",
     "invalidUrl": "Enter a GitHub pull request link for this repository.",
     "saveFailed": "Could not save the link. Please try again.",
+    "saveTimedOut": "The request timed out. Retry or refresh the page to check whether the link was saved.",
     "view": "View pull request",
     "resubmit": "Resubmit"
   },
