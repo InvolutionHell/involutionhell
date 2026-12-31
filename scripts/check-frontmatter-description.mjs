@@ -34,6 +34,7 @@
  *   - 把 MIN_LENGTH 提到 100 字符（先保守 60 让老贡献者适应）
  */
 
+import { listPrDocPaths } from "./lib/pr-doc-paths.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { execSync } from "node:child_process";
@@ -124,11 +125,10 @@ function listAllMdxFiles() {
 function listChangedMdxFiles() {
   const candidates = new Set();
 
-  /** 把 git 输出按行加进 candidates；只保留 content/docs 下的 mdx/md */
+  // Git 的 NUL 分隔输出不会给中文路径添加引号和八进制转义。
   const addLines = (raw) => {
     raw
-      .split("\n")
-      .map((l) => l.trim())
+      .split("\0")
       .filter(Boolean)
       .filter(
         (l) =>
@@ -138,36 +138,27 @@ function listChangedMdxFiles() {
       .forEach((l) => candidates.add(l));
   };
 
-  // Strategy 1: GitHub Actions PR 上下文
-  const baseRef = process.env.GITHUB_BASE_REF;
-  if (baseRef) {
-    try {
-      // 确保 base 分支引用本地可达（actions/checkout 默认浅克隆）
-      execSync(`git fetch origin ${baseRef} --depth=1`, { stdio: "ignore" });
-      const out = execSync(
-        `git diff --name-only --diff-filter=AM origin/${baseRef}...HEAD`,
-        { encoding: "utf-8" },
-      );
-      addLines(out);
-      return [...candidates];
-    } catch {
-      // 失败回退到本地策略
-    }
+  // CI 必须拿到真实差异，不能把取不到基线当作没有变更。
+  if (process.env.GITHUB_BASE_REF) {
+    return listPrDocPaths("AM");
   }
 
-  // Strategy 2: pre-commit 暂存区
+  // 预提交检查暂存区。
   try {
-    const staged = execSync("git diff --cached --name-only --diff-filter=AM", {
-      encoding: "utf-8",
-    });
+    const staged = execSync(
+      "git diff --cached --name-only -z --diff-filter=AM",
+      {
+        encoding: "utf-8",
+      },
+    );
     addLines(staged);
   } catch {
     /* 非 git 仓库或无 staged，忽略 */
   }
 
-  // Strategy 3: working tree vs HEAD（本地开发期跑脚本时看刚改未 stage 的文件）
+  // 本地开发时也检查尚未暂存的变更。
   try {
-    const wt = execSync("git diff --name-only --diff-filter=AM HEAD", {
+    const wt = execSync("git diff --name-only -z --diff-filter=AM HEAD", {
       encoding: "utf-8",
     });
     addLines(wt);

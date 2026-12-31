@@ -25,57 +25,20 @@
  *   1  有旧路径缺少 redirect
  */
 
-import { execSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { listPrDocPaths } from "./lib/pr-doc-paths.mjs";
 
 const ROOT = process.cwd();
-const BASE_REF = process.env.GITHUB_BASE_REF ?? "main";
-
-// ── 1. 获取 PR 中被 rename/delete 的 content/docs/** 旧路径 ──────────────────
 
 function getDeletedDocFiles() {
-  let output;
   try {
-    // --diff-filter=RD：只取 Renamed 和 Deleted
-    // --name-status：输出 "R100\told\tnew" 或 "D\tpath"，这样 rename 时能拿到旧路径
-    // --name-only 对 rename 只给新路径，无法检查旧 URL，必须用 --name-status
-    output = execSync(
-      `git diff origin/${BASE_REF}...HEAD --diff-filter=RD --name-status -- 'content/docs/**'`,
-      { cwd: ROOT, encoding: "utf-8" },
-    ).trim();
-  } catch {
-    // 没有远端 base ref 时（如本地测试），fallback 到 diff HEAD
-    try {
-      output = execSync(
-        `git diff ${BASE_REF}...HEAD --diff-filter=RD --name-status -- 'content/docs/**'`,
-        { cwd: ROOT, encoding: "utf-8" },
-      ).trim();
-    } catch {
-      console.log("⚠️  无法获取 git diff，跳过 doc path 检查");
-      process.exit(0);
-    }
+    return listPrDocPaths("D");
+  } catch (error) {
+    if (process.env.GITHUB_BASE_REF || process.env.GITHUB_ACTIONS) throw error;
+    console.log("⚠️  无法获取 git diff，跳过 doc path 检查");
+    process.exit(0);
   }
-
-  if (!output) return [];
-
-  // 解析 --name-status 输出：
-  //   "R100\tcontent/docs/old.mdx\tcontent/docs/new.mdx" → 取第二列（旧路径）
-  //   "D\tcontent/docs/old.mdx"                          → 取第二列
-  const oldPaths = [];
-  for (const line of output.split("\n")) {
-    if (!line.trim()) continue;
-    const parts = line.split("\t");
-    const status = parts[0]; // "R100", "D", etc.
-    if (status.startsWith("R") && parts[1]) {
-      // rename：旧路径在第二列
-      oldPaths.push(parts[1].trim());
-    } else if (status === "D" && parts[1]) {
-      // delete：路径在第二列
-      oldPaths.push(parts[1].trim());
-    }
-  }
-  return oldPaths.filter((f) => f.startsWith("content/docs/"));
 }
 
 // ── 2. 旧文件路径 → 归一化 URL ──────────────────────────────────────────────
