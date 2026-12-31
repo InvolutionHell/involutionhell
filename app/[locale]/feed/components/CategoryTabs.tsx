@@ -6,7 +6,8 @@
  * 保持 SSR 可读且可书签化，避免纯 client state 无法分享链接。
  */
 
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
+import { useRouter } from "@/i18n/navigation";
 import { useTranslations } from "next-intl";
 import { type CategorySlug, CATEGORY_SLUGS } from "@/app/[locale]/feed/types";
 import { cn } from "@/lib/utils";
@@ -47,6 +48,7 @@ export function CategoryTabs() {
       {allTabs.map(({ slug, label }) => (
         <button
           key={slug || "__all__"}
+          aria-pressed={current === slug}
           onClick={() => handleSelect(slug)}
           className={cn(
             // 基础样式：小号等宽字体，边框按钮形态
