@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
 import type { Metadata } from "next";
+import { fetchPublicGet } from "@/lib/ssr-public-get";
 import leaderboard from "@/generated/site-leaderboard.json";
 import { Header } from "@/app/components/Header";
 import { Footer } from "@/app/components/Footer";
@@ -15,7 +16,7 @@ import { PostsLinkOnProfile } from "./PostsLinkOnProfile";
 import { ActivityHeatmap } from "./ActivityHeatmap";
 import { FollowButton } from "./FollowButton";
 import { GithubRepos, GithubReposSkeleton } from "./GithubRepos";
-import { Suspense } from "react";
+import { cache, Suspense } from "react";
 import { getTranslations } from "next-intl/server";
 import { sanitizeExternalUrl } from "@/lib/url-safety";
 import { safeJsonLdString } from "@/lib/json-ld";
@@ -154,7 +155,7 @@ function warnFetchProfile(message: string, details?: Record<string, unknown>) {
  * 重试走 cache: "no-store"，避免把上次的 403 命中 Next Data Cache 导致 5 分钟内
  * 所有访问都拿到同一份错误。
  */
-async function fetchProfile(identifier: string): Promise<ProfileData | null> {
+async function loadProfile(identifier: string): Promise<ProfileData | null> {
   const backendUrl = process.env.BACKEND_URL;
   if (!backendUrl) {
     // 关键配置缺失不能静默 notFound，给个可见错误
@@ -168,21 +169,9 @@ async function fetchProfile(identifier: string): Promise<ProfileData | null> {
   ];
 
   for (let i = 0; i < attempts.length; i++) {
-    const attempt = attempts[i];
-    const init: RequestInit & { next?: { revalidate: number } } =
-      "noStore" in attempt
-        ? { cache: "no-store" }
-        : { next: { revalidate: attempt.revalidate } };
-    // 显式设置 UA / Accept，降低被 Cloudflare 误判 bot 的概率
-    // （Node 原生 fetch 默认 UA 在某些 CF 规则下会被挑战）
-    init.headers = {
-      accept: "application/json",
-      "user-agent": "InvolutionHell-SSR/1.0 (+https://involutionhell.com)",
-    };
-
     let res: Response;
     try {
-      res = await fetch(url, init);
+      res = await fetchPublicGet(url, attempts[i]);
     } catch (networkErr) {
       warnFetchProfile("fetch network error", {
         identifier,
@@ -237,6 +226,9 @@ async function fetchProfile(identifier: string): Promise<ProfileData | null> {
   // 理论上不会走到：上面循环要么 return，要么 throw
   throw new Error("profile fetch exhausted without resolution");
 }
+
+// 同一次渲染的元数据和正文共用完整的重试结果，避免对同一用户重复发起重试。
+const fetchProfile = cache(loadProfile);
 
 function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));

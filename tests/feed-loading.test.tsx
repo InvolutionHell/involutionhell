@@ -129,13 +129,49 @@ describe("分享墙状态", () => {
     },
   );
 
-  it("三次请求都失败时结束等待，显示错误", async () => {
-    const request = vi.fn(async () => new Response(null, { status: 503 }));
-    vi.stubGlobal("fetch", request);
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-    const html = renderToStaticMarkup(withLocale(await feed("posts")));
-    expect(request).toHaveBeenCalledTimes(3);
-    expect(html).toContain(en.feed.failed);
-    expect(html).not.toContain(en.feed.noPosts);
-  });
+  it.each(["posts", "links"] as const)(
+    "%s 遇到 503 后重新发起 GET，第二次成功则立即停止",
+    async (tab) => {
+      const request = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(new Response(null, { status: 503 }))
+        .mockResolvedValueOnce(Response.json({ success: true, data: [] }));
+      vi.stubGlobal("fetch", request);
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+
+      const html = renderToStaticMarkup(withLocale(await feed(tab)));
+      expect(request).toHaveBeenCalledTimes(2);
+      const [[url, first], [retryUrl, retry]] = request.mock.calls;
+      expect(first).toMatchObject({ next: { revalidate: 120 } });
+      expect(first?.signal).toBeUndefined();
+      expect(retryUrl).toBe(url);
+      expect(retry?.cache).toBe("no-store");
+      expect(retry?.signal).toBeInstanceOf(AbortSignal);
+      expect(html).toContain(tab === "posts" ? en.feed.noPosts : en.feed.empty);
+      expect(html).not.toContain(en.feed.failed);
+    },
+  );
+
+  it.each(["posts", "links"] as const)(
+    "%s 持续 503 时每次重试都有独立超时，三次请求后显示错误",
+    async (tab) => {
+      const request = vi.fn<typeof fetch>(
+        async () => new Response(null, { status: 503 }),
+      );
+      const timeout = vi.spyOn(AbortSignal, "timeout");
+      vi.stubGlobal("fetch", request);
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const html = renderToStaticMarkup(withLocale(await feed(tab)));
+      expect(request).toHaveBeenCalledTimes(3);
+      const [, [, second], [, third]] = request.mock.calls;
+      expect(timeout.mock.calls).toEqual([[8_000], [8_000]]);
+      expect(second?.signal).toBe(timeout.mock.results[0].value);
+      expect(third?.signal).toBe(timeout.mock.results[1].value);
+      expect(third?.signal).not.toBe(second?.signal);
+      expect(html).toContain(en.feed.failed);
+      expect(html).not.toContain(
+        tab === "posts" ? en.feed.noPosts : en.feed.empty,
+      );
+    },
+  );
 });

@@ -9,6 +9,7 @@
  */
 
 import type { Metadata } from "next";
+import { fetchPublicGet } from "@/lib/ssr-public-get";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { hasLocale } from "next-intl";
 import { notFound } from "next/navigation";
@@ -67,19 +68,9 @@ async function fetchLinks(category?: string): Promise<SharedLinkView[] | null> {
   ];
 
   for (let i = 0; i < attempts.length; i++) {
-    const attempt = attempts[i];
-    const init: RequestInit & { next?: { revalidate: number } } =
-      "noStore" in attempt
-        ? { cache: "no-store" }
-        : { next: { revalidate: attempt.revalidate } };
-    init.headers = {
-      accept: "application/json",
-      "user-agent": "InvolutionHell-SSR/1.0 (+https://involutionhell.com)",
-    };
-
     let res: Response;
     try {
-      res = await fetch(url, init);
+      res = await fetchPublicGet(url, attempts[i]);
     } catch (err) {
       console.warn("[feed/page] fetch network error", {
         attempt: i,
@@ -135,19 +126,9 @@ async function fetchPosts(): Promise<PostSummaryView[] | null> {
   ];
 
   for (let i = 0; i < attempts.length; i++) {
-    const attempt = attempts[i];
-    const init: RequestInit & { next?: { revalidate: number } } =
-      "noStore" in attempt
-        ? { cache: "no-store" }
-        : { next: { revalidate: attempt.revalidate } };
-    init.headers = {
-      accept: "application/json",
-      "user-agent": "InvolutionHell-SSR/1.0 (+https://involutionhell.com)",
-    };
-
     let res: Response;
     try {
-      res = await fetch(url, init);
+      res = await fetchPublicGet(url, attempts[i]);
     } catch (err) {
       console.warn("[feed/page] posts fetch error", {
         attempt: i,
