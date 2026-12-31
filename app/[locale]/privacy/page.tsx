@@ -147,11 +147,17 @@ const CONTENT: Record<
   },
 };
 
-export const metadata: Metadata = {
-  title: "隐私政策 / Privacy Policy · Involution Hell",
-  description:
-    "Involution Hell 隐私政策：收集的信息、用途、第三方服务与你的权利。Privacy policy of Involution Hell.",
-};
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { locale } = await params;
+  if (!hasLocale(routing.locales, locale)) notFound();
+  setRequestLocale(locale);
+  const { title, intro } = CONTENT[locale];
+  return {
+    title,
+    description: intro,
+    alternates: { canonical: `/${locale}/privacy` },
+  };
+}
 
 export function generateStaticParams() {
   return routing.locales.map((locale) => ({ locale }));

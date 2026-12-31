@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { useTranslations } from "next-intl";
 import { TreeSelect } from "antd";
 import type { DataNode } from "antd/es/tree";
 import { Input } from "@/components/ui/input";
@@ -17,6 +18,7 @@ interface DocsDestinationFormProps {
 }
 
 export function DocsDestinationForm({ onChange }: DocsDestinationFormProps) {
+  const t = useTranslations("contribute.dialog");
   const [tree, setTree] = useState<DirNode[]>([]);
   const [loading, setLoading] = useState(false);
   const [selectedKey, setSelectedKey] = useState("");
@@ -81,14 +83,12 @@ export function DocsDestinationForm({ onChange }: DocsDestinationFormProps) {
   return (
     <div className="space-y-4 rounded-lg border border-border bg-card p-4 shadow-sm">
       <div>
-        <h2 className="text-lg font-semibold">投稿目录</h2>
-        <p className="text-sm text-muted-foreground">
-          选择稿件要放置的栏目，可在一级目录下新建二级栏目。
-        </p>
+        <h2 className="text-lg font-semibold">{t("title")}</h2>
+        <p className="text-sm text-muted-foreground">{t("description")}</p>
       </div>
 
       <div className="space-y-2">
-        <Label>选择栏目</Label>
+        <Label>{t("selectLabel")}</Label>
         <TreeSelect
           className="w-full"
           treeData={options as DataNode[]}
@@ -105,7 +105,7 @@ export function DocsDestinationForm({ onChange }: DocsDestinationFormProps) {
           treeExpandedKeys={expandedKeys}
           onTreeExpand={(keys) => setExpandedKeys(keys as string[])}
           treeExpandAction="click"
-          placeholder="请选择（可搜索）"
+          placeholder={t("selectPlaceholder")}
           allowClear
           treeLine
           listHeight={360}
@@ -118,22 +118,22 @@ export function DocsDestinationForm({ onChange }: DocsDestinationFormProps) {
 
       {needsSubdirName && (
         <div className="space-y-2">
-          <Label>新建二级子栏目名称</Label>
+          <Label>{t("subdirLabel")}</Label>
           <Input
             placeholder="e.g. foundation-models"
             value={newSub}
             onChange={(e) => setNewSub(e.target.value)}
           />
           <p className="text-xs text-muted-foreground">
-            将创建路径：{selectedKey.split("/")[0]} /{" "}
-            {sanitizedSubdir || "<未填写>"}
+            {t("subdirPathPrefix")}
+            {selectedKey.split("/")[0]} / {sanitizedSubdir || t("subdirEmpty")}
           </p>
         </div>
       )}
 
       <div className="text-xs text-muted-foreground">
-        路径预览：
-        <code className="ml-1 font-mono">{finalDirPath || "(未选择)"}</code>
+        {t("pathPreview")}
+        <code className="ml-1 font-mono">{finalDirPath || t("pathEmpty")}</code>
       </div>
     </div>
   );

@@ -5,10 +5,11 @@
  *
  * 为什么全部客户端：
  * - Admin 页本身就是交互表单，用 Client Component 合理
- * - 带 satoken header，必须在浏览器 localStorage 里取；SSR 没有 token
+ * - 浏览器提供会话标记，服务端核验后再转发
  * - 避免 SSR 缓存污染 admin 视角的数据
  */
 
+import { getSessionMarker } from "@/lib/browser-session";
 import type { EventRequest, EventView } from "@/app/[locale]/events/types";
 
 interface ApiResponse<T> {
@@ -17,20 +18,14 @@ interface ApiResponse<T> {
   message?: string;
 }
 
-/** 从 localStorage 读 satoken，没登录就 null（调用侧应该已经卡住了） */
-function token(): string | null {
-  if (typeof window === "undefined") return null;
-  return localStorage.getItem("satoken");
-}
-
 async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
-  const t = token();
+  const marker = getSessionMarker();
   const res = await fetch(url, {
     ...init,
     headers: {
       "content-type": "application/json",
       accept: "application/json",
-      ...(t ? { satoken: t } : {}),
+      ...(marker ? { satoken: marker } : {}),
       ...(init.headers ?? {}),
     },
   });
@@ -67,10 +62,10 @@ export function updateEvent(id: number, req: EventRequest): Promise<EventView> {
 }
 
 export async function deleteEvent(id: number): Promise<void> {
-  const t = token();
+  const marker = getSessionMarker();
   const res = await fetch(`/api/admin/events/${id}`, {
     method: "DELETE",
-    headers: t ? { satoken: t } : {},
+    headers: marker ? { satoken: marker } : {},
   });
   if (!res.ok) {
     const json = (await res.json().catch(() => ({}))) as ApiResponse<unknown>;

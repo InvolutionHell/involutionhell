@@ -5,7 +5,8 @@ import { useLocale, useTranslations } from "next-intl";
 import Link from "next/link";
 import { Button } from "@/app/components/ui/button";
 import { labelOf } from "@/app/[locale]/settings/LinkedAccounts";
-import { armLoginNonce } from "@/lib/use-auth";
+import { armLoginNonce, takeLoginNonce } from "@/lib/use-auth";
+import { exchangeSession } from "@/lib/browser-session";
 
 type Step = "loading" | "email" | "code" | "expired";
 
@@ -32,6 +33,23 @@ const ALERT_CLASS =
   "w-full rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200";
 const INPUT_CLASS =
   "mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm";
+
+// 只接纳本标签刚发起的邮箱验证。令牌经同源 POST 交换，地址栏只出现语言路径。
+export async function completeEmailLogin(
+  locale: string,
+  verify: () => Promise<{ data?: { tokenValue?: unknown } } | null>,
+) {
+  const nonce = armLoginNonce(sessionStorage);
+  const result = await verify().finally(() => {
+    if (!takeLoginNonce(sessionStorage, nonce)) throw new Error("验证已过期");
+  });
+  if (!result) return;
+  const token = result.data?.tokenValue;
+  if (typeof token !== "string" || !token) throw new Error("登录凭据无效");
+  await exchangeSession(token);
+  // 重载后由 AuthProvider 重新核验 Cookie，继续尚未完成的 SSO。
+  window.location.replace(`/${locale}`);
+}
 
 export function VerifyEmailForm() {
   const t = useTranslations("verifyEmail");
@@ -63,6 +81,7 @@ export function VerifyEmailForm() {
       kind === "send" ? "/auth/register/send-otp" : "/auth/register/verify",
       {
         method: "POST",
+        redirect: "error",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       },
@@ -83,15 +102,15 @@ export function VerifyEmailForm() {
     setStep("code");
   }
 
-  // 登录交给 use-auth 现成的 #token 流程（含 SSO 续接），所以同样要先 arm nonce
   async function verify(e: FormEvent) {
     e.preventDefault();
-    const body = await post("verify", { email, code });
-    if (!body) return;
-    const n = armLoginNonce(sessionStorage);
-    window.location.replace(
-      `/${locale}#token=${encodeURIComponent(body.data.tokenValue)}&n=${n}`,
-    );
+    try {
+      await completeEmailLogin(locale, () => post("verify", { email, code }));
+    } catch {
+      setBusy(false);
+      setError("errorGeneric");
+      setStep("expired");
+    }
   }
 
   if (step === "loading") {

@@ -2,7 +2,7 @@
 
 用户可在 `/editor` 写 Markdown 文章，直接 `POST /api/posts` 落后端数据库，
 无需走 Git PR 流程。文章发布后可在 `/feed` 原创 Tab、个人主页 `/u/{username}/posts`
-和详情页 `/u/{username}/posts/{slug}` 查看，支持一键发起转正 PR 收录进 `/docs`。
+和详情页 `/u/{username}/posts/{slug}` 查看。作者还可以从详情页向知识库投稿，并记录 GitHub PR 链接。
 
 ## 数据流
 
@@ -39,8 +39,9 @@
 | -------------------------------------------------- | ----------------------------------------------------- |
 | `app/types/post.ts`                                | PostView / PostSummaryView / PostRequest 类型定义     |
 | `app/components/PostContent.tsx`                   | UGC Markdown 渲染（react-markdown + rehype-sanitize） |
-| `app/components/PromoteToDocsButton.tsx`           | 三态转正按钮（idle / pending / promoted）             |
-| `app/[locale]/editor/EditorPageClient.tsx`         | 编辑器直发逻辑，`buildFrontmatter` 导出给转正按钮复用 |
+| `app/components/PromoteToDocsButton.tsx`           | 投稿目录选择、PR 链接保存与重试                       |
+| `lib/post-promotion.ts`                            | 生成 GitHub 草稿、提示摘要长度、保存 PR 链接          |
+| `app/[locale]/editor/EditorPageClient.tsx`         | 通过发文接口直接发布文章                              |
 | `app/[locale]/feed/components/FeedTabSwitcher.tsx` | 原创文章 / 分享链接 Tab 切换（client 组件）           |
 | `app/[locale]/feed/components/PostCard.tsx`        | 文章卡片，`showAuthor` prop 控制作者显示              |
 | `app/[locale]/feed/page.tsx`                       | /feed 页，默认 Tab=posts，`fetchPosts()` 三次退避     |
@@ -53,15 +54,13 @@
 - `?tab=links` → 分享链接（原有逻辑不变）
 - 切换 Tab 时：posts → links 保留 `?category`；links → posts 清空 `?category`
 
-## 转正路径（PromoteToDocsButton）
+## 向知识库投稿
 
-1. idle → selecting：弹出 DocsDestinationForm 选目标目录
-2. selecting → pending：`window.open` 打开 GitHub 新建文件页（预填 frontmatter +
-   正文），同时 fire-and-forget `POST /api/posts/{id}/promote`
-3. pending → promoted：后端写 `promotedAt`，用户刷新详情页后由 `initialPromoted=true`
-   初始化进入 promoted 态
+1. 作者在文章详情页选择投稿目录，打开预填文档元数据和正文的 GitHub 新建文件页。此时不写入投稿记录，取消后可换目录重试。
+2. 普通文档的 `description` 去除两端空白后至少需要 60 个字符。摘要过短时页面会提示作者在 GitHub 提交前补足，仍可打开草稿。提示与文档检查共用同一套豁免规则。
+3. 作者在 GitHub 创建 PR 后，将本仓库的 PR 链接粘贴到文章详情页，点击「保存 PR 链接」。前端校验地址并通过 `POST /api/posts/{id}/promote` 保存。失败或请求超过 30 秒时保留输入，作者可以重试。
 
-pending 态物理锁死（无 border/hover），不用 `disabled` 属性。
+保存成功后，作者可以查看 PR 或重新投稿。详情页会忽略旧版保存的 `/new` 草稿链接。后端没有提供 PR 合并状态，详情页和文章卡片均不根据 `promotedAt` 或 `promoted` 显示「已收录」。
 
 ## 路由分类
 

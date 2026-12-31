@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useAccountForm, type AccountForm } from "@/lib/account-form";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useAuth } from "@/lib/use-auth";
+import type { UserView } from "@/lib/use-auth";
 import { useTranslations } from "next-intl";
 
 interface LinkItem {
@@ -43,18 +44,6 @@ const EMPTY_PREFS: Preferences = {
   projects: [],
   pinned_papers: [],
 };
-
-/**
- * 从 localStorage 读 satoken。SSR 下返回 null。
- */
-function readToken(): string | null {
-  if (typeof window === "undefined") return null;
-  try {
-    return localStorage.getItem("satoken");
-  } catch {
-    return null;
-  }
-}
 
 /**
  * 把后端 preferences JSON 规范化成表单 state。允许部分字段缺失。
@@ -103,15 +92,8 @@ interface Props {
  * - 提交时 PATCH /api/user-center/preferences（顶层 key 原子合并）
  */
 export function EditProfileForm({ targetIdentifier }: Props) {
-  const { user, status } = useAuth();
-  const router = useRouter();
+  const { user, status, form } = useAccountForm();
   const t = useTranslations("profile.edit");
-
-  const [prefs, setPrefs] = useState<Preferences>(EMPTY_PREFS);
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-
   // 仅本人可编辑：URL username 需要能匹配到当前用户（数字 github_id 或字符串 username）
   const isOwner = (() => {
     if (!user) return false;
@@ -121,77 +103,11 @@ export function EditProfileForm({ targetIdentifier }: Props) {
     return false;
   })();
 
-  useEffect(() => {
-    if (status !== "authenticated" || !isOwner) {
-      setLoading(false);
-      return;
-    }
-    const token = readToken();
-    if (!token) {
-      setLoading(false);
-      return;
-    }
-    fetch("/api/user-center/preferences", {
-      headers: { satoken: token },
-    })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((json) => {
-        if (json?.success) setPrefs(normalize(json.data));
-      })
-      .catch(() => {})
-      .finally(() => setLoading(false));
-  }, [status, isOwner]);
-
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    setMessage(null);
-    setSaving(true);
-    const token = readToken();
-    if (!token) {
-      setMessage(t("error.noToken"));
-      setSaving(false);
-      return;
-    }
-    // 后端 PATCH 是顶层 key 合并，这里直接把整个 prefs 扁平覆盖掉前端展示的字段
-    const body = {
-      bio: prefs.bio,
-      tagline: prefs.tagline,
-      links: prefs.links.filter((l) => l.label && l.url),
-      projects: prefs.projects.filter((p) => p.title),
-      // 有 itemKey 或有 title 的条目保留，至少得有一个标识符
-      pinned_papers: prefs.pinned_papers.filter((p) => p.itemKey || p.title),
-    };
-    try {
-      const res = await fetch("/api/user-center/preferences", {
-        method: "PATCH",
-        headers: {
-          satoken: token,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(body),
-      });
-      if (!res.ok) {
-        setMessage(t("error.http", { status: res.status }));
-      } else {
-        setMessage(t("status.saved"));
-        setTimeout(() => {
-          // 跳回自己的个人主页，用 githubId 作为 canonical URL
-          const id = user?.githubId ?? user?.username;
-          if (id) router.push(`/u/${id}`);
-        }, 600);
-      }
-    } catch (err) {
-      setMessage(err instanceof Error ? err.message : t("error.unknown"));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  if (status === "loading" || loading) {
+  if (status === "loading") {
     return <p className="font-mono text-sm text-neutral-500">{t("loading")}</p>;
   }
 
-  if (status === "unauthenticated") {
+  if (!form || !user) {
     return (
       <div className="border border-[var(--foreground)] p-8">
         <p className="font-mono text-sm mb-4">{t("auth.required")}</p>
@@ -220,6 +136,86 @@ export function EditProfileForm({ targetIdentifier }: Props) {
       </div>
     );
   }
+
+  return <ProfileFields key={form.key} form={form} user={user} />;
+}
+
+function ProfileFields({ form, user }: { form: AccountForm; user: UserView }) {
+  const t = useTranslations("profile.edit");
+  const router = useRouter();
+  const redirect = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [prefs, setPrefs] = useState<Preferences>(EMPTY_PREFS);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    form
+      .request("/api/user-center/preferences", { signal: controller.signal })
+      .then((result) => {
+        if (!controller.signal.aborted && result?.ok && result.body?.success) {
+          setPrefs(normalize(result.body.data));
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!controller.signal.aborted && form.isCurrent()) setLoading(false);
+      });
+    return () => {
+      controller.abort();
+      if (redirect.current) clearTimeout(redirect.current);
+    };
+  }, [form]);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!form.isCurrent()) {
+      setMessage(t("error.noToken"));
+      return;
+    }
+    setMessage(null);
+    setSaving(true);
+    // 后端 PATCH 是顶层 key 合并，这里直接把整个 prefs 扁平覆盖掉前端展示的字段
+    const body = {
+      bio: prefs.bio,
+      tagline: prefs.tagline,
+      links: prefs.links.filter((l) => l.label && l.url),
+      projects: prefs.projects.filter((p) => p.title),
+      // 有 itemKey 或有 title 的条目保留，至少得有一个标识符
+      pinned_papers: prefs.pinned_papers.filter((p) => p.itemKey || p.title),
+    };
+    try {
+      const res = await form.request("/api/user-center/preferences", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(body),
+      });
+      if (!res || !form.isCurrent()) return;
+      if (!res.ok || res.body?.success === false) {
+        setMessage(t("error.http", { status: res.status }));
+      } else {
+        setMessage(t("status.saved"));
+        if (redirect.current) clearTimeout(redirect.current);
+        redirect.current = setTimeout(() => {
+          if (!form.isCurrent()) return;
+          // 跳回自己的个人主页，用 githubId 作为 canonical URL
+          const id = user?.githubId ?? user?.username;
+          if (id) router.push(`/u/${id}`);
+        }, 600);
+      }
+    } catch (err) {
+      if (form.isCurrent())
+        setMessage(err instanceof Error ? err.message : t("error.unknown"));
+    } finally {
+      if (form.isCurrent()) setSaving(false);
+    }
+  }
+
+  if (loading)
+    return <p className="font-mono text-sm text-neutral-500">{t("loading")}</p>;
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-10">

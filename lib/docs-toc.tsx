@@ -1,14 +1,19 @@
 import type { TableOfContents } from "fumadocs-core/server";
 import { isValidElement, type ReactNode } from "react";
 
-function hasSectionNumber(title: ReactNode): boolean {
-  if (Array.isArray(title)) return hasSectionNumber(title[0]);
+function titleText(title: ReactNode): string {
+  if (Array.isArray(title)) return title.map(titleText).join("");
   if (isValidElement<{ children?: ReactNode }>(title)) {
-    return hasSectionNumber(title.props.children);
+    return titleText(title.props.children);
   }
-  return (
-    typeof title === "string" &&
-    /^\s*(?:\d+[.．、]|[一二三四五六七八九十百]+、)/.test(title)
+  return typeof title === "string" || typeof title === "number"
+    ? String(title)
+    : "";
+}
+
+function hasSectionNumber(title: ReactNode): boolean {
+  return /^\s*(?:[（(]?[\d一二三四五六七八九十百]+[.．、）)]|第[\d一二三四五六七八九十百]+(?:章|节|篇|部分))/.test(
+    titleText(title),
   );
 }
 

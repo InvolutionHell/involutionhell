@@ -14,6 +14,7 @@
  * beforeSend：过滤敏感请求头（issue #302 P1-2），与 client config 同款。
  */
 import * as Sentry from "@sentry/nextjs";
+import { sanitizeTelemetry } from "@/lib/telemetry-privacy";
 
 const dsn = process.env.SENTRY_DSN ?? process.env.NEXT_PUBLIC_SENTRY_DSN;
 
@@ -23,16 +24,6 @@ Sentry.init({
   // 10% 是有意为之，server/edge/client 三处必须一致才能跨 runtime 串 trace。
   tracesSampleRate: 0.1,
   debug: false,
-  beforeSend(event) {
-    if (event.request?.headers) {
-      const h = event.request.headers as Record<string, string>;
-      delete h.satoken;
-      delete h.Satoken;
-      delete h.cookie;
-      delete h.Cookie;
-      delete h.authorization;
-      delete h.Authorization;
-    }
-    return event;
-  },
+  beforeSend: sanitizeTelemetry,
+  beforeSendTransaction: sanitizeTelemetry,
 });
