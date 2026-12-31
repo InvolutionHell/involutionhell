@@ -1,5 +1,7 @@
 "use client";
 
+import { getSessionMarker } from "@/lib/browser-session";
+
 /**
  * Admin Users API client（client-only，需要 satoken header）。
  */
@@ -21,19 +23,14 @@ interface ApiResponse<T> {
   message?: string;
 }
 
-function token(): string | null {
-  if (typeof window === "undefined") return null;
-  return localStorage.getItem("satoken");
-}
-
 async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
-  const t = token();
+  const marker = getSessionMarker();
   const res = await fetch(url, {
     ...init,
     headers: {
       "content-type": "application/json",
       accept: "application/json",
-      ...(t ? { satoken: t } : {}),
+      ...(marker ? { satoken: marker } : {}),
       ...(init.headers ?? {}),
     },
   });

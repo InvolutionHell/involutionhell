@@ -1,0 +1,66 @@
+---
+title: CSP 本地观察与上线验收
+---
+
+# CSP 本地观察与上线验收
+
+全站使用 `Content-Security-Policy-Report-Only`。保留 `report-to csp` 供浏览器生成报告，不设置上传端点。SSO 授权页额外强制 `frame-ancestors 'none'` 和 `X-Frame-Options: DENY`。
+
+## 构建与验收
+
+先执行 `pnpm test tests/security-headers.test.ts tests/url-safety.test.ts` 离线回归。用相同配置分别构建基线和待验提交，比较构建输出中的路由及静态、动态标记。
+
+在自托管服务器上，构建前将 `IH_BUILD_SHA` 设为实际检出提交的完整 40 位 Git SHA。未设置时可读取 `VERCEL_GIT_COMMIT_SHA`。构建值必须是完整提交号，否则响应中省略 `X-IH-Revision`。启动后再设置变量不会改变已生成的响应头。
+
+在干净的待验提交上可用以下命令启动本地构建。
+
+```sh
+IH_BUILD_SHA="$(git rev-parse HEAD)" pnpm build
+pnpm start --hostname 127.0.0.1 --port 3471
+```
+
+在同一提交的另一个终端执行本地验收。线上发布后，在已核实的发布提交上执行第二条命令。若工作区已经前进，请改用发布记录中的提交号。
+
+```sh
+IH_EXPECTED_REVISION="$(git rev-parse HEAD)" node scripts/verify-security-headers.mjs http://127.0.0.1:3471
+IH_EXPECTED_REVISION="$(git rev-parse HEAD)" node scripts/verify-security-headers.mjs https://involutionhell.com
+```
+
+脚本只向指定的本地构建或官网发送无凭据的 `HEAD` 请求，固定检查 `/zh`、`/en`、`/zh/feed`、`/en/docs`、`/zh/editor`、`/zh/sso/authorize` 和 `/en/sso/authorize`。每页限时 10 秒，只允许一次同源补尾斜线的重定向。要求最终响应是 HTTP 200 的 HTML，检查六项全站响应头、SSO 强制防嵌入和 CSP 报告设置。脚本不会登录、读取页面正文或提交浏览器报告。
+
+退出码 `0` 表示检查通过，`1` 表示请求、响应头或版本不符，`2` 表示参数错误。未指定 `IH_EXPECTED_REVISION` 时仍检查各页版本是否一致，但全部缺失版本标志也能通过。此时只记录响应头检查结果，不能确认发布版本。若版本不符，先核对构建记录、代理响应头和缓存，确认七页均为目标版本后再开始观察。
+
+## 浏览器本地复现
+
+在支持 [ReportingObserver](https://developer.mozilla.org/en-US/docs/Web/API/CSPViolationReport) 的浏览器打开本地 `/zh/feed`。确认文档响应含上述只报告策略，在开发者工具中运行以下本地检查。纯文本测试帧不请求外部资源。
+
+```js
+const directives = [];
+const observer = new ReportingObserver(
+  (reports) => {
+    for (const { body } of reports) {
+      if (body.disposition === "report")
+        directives.push(body.effectiveDirective);
+    }
+  },
+  { types: ["csp-violation"], buffered: true },
+);
+observer.observe();
+const frame = document.createElement("iframe");
+frame.src = "data:text/plain,csp-local-check";
+document.body.append(frame);
+```
+
+确认测试帧可见，等浏览器回调后检查 `directives` 含 `frame-src`。执行 `frame.remove()` 和 `observer.disconnect()`。若收不到事件，记录为观察未验证，不能据此判断没有违规。
+
+## 发布后的七天
+
+1. 在发布记录中填入目标提交、部署完成时间及时区、七页检查结果、浏览器本地复现结果和线上评级。响应头检查与浏览器功能抽查分别记录。
+2. 每天复核版本，并在中英文页面抽查登录授权、Giscus、AI 助手、活动回放、分享封面、R2 图片和 GA、Umami、Sentry 请求。整页导航后需重新启动观察。只记录指令名、资源类型和结果，不粘贴完整地址、查询参数、Cookie、账号信息、密钥、报告正文或网络抓包。
+3. 逐日追加下表，缺少实测证据的项标为「未验证」。发现异常时写明受影响的功能及复测结果；期间若再次部署，注明变更时间及新提交。
+
+| 日期及时区 | 部署提交 | 七页检查 | 浏览器、语言和页面类型 | 功能及资源类型 | 指令与观察结果 | 后续复测 |
+| ---------- | -------- | -------- | ---------------------- | -------------- | -------------- | -------- |
+| 待填写     | —        | 未验证   | —                      | —              | 未验证         | —        |
+
+另行核对线上响应头评级是否达到 A−。本地观察只覆盖抽查会话。未完成观察或仍有误报时保留只报告模式，任何强制策略变更单独评审。

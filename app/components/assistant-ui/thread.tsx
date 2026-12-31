@@ -343,14 +343,8 @@ const Composer: FC<ComposerProps> = ({
   onOpenChange,
   onClearError,
 }) => {
-  const { provider, openaiApiKey, geminiApiKey } = useAssistantSettings();
-  const activeKey =
-    provider === "openai"
-      ? openaiApiKey
-      : provider === "gemini"
-        ? geminiApiKey
-        : "";
-  const hasActiveKey = provider === "intern" || activeKey.trim().length > 0;
+  const { provider, apiKey } = useAssistantSettings();
+  const hasActiveKey = provider === "intern" || apiKey.trim().length > 0;
   const providerLabel =
     provider === "gemini"
       ? "Google Gemini"
