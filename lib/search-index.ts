@@ -3,6 +3,8 @@ import type { AdvancedIndex } from "fumadocs-core/search/server";
 // 直接用上游类型，不再在本地维护同形副本以免两边 drift。
 import type { StructuredData } from "fumadocs-core/mdx-plugins";
 import { source } from "@/lib/source";
+import { isDraftOrHidden } from "@/lib/doc-entry";
+import type { Locale } from "@/i18n/routing";
 import { basename, extname } from "path";
 import { type PageData } from "@/app/types/doc";
 
@@ -39,9 +41,24 @@ export async function pageToIndex(page: Page): Promise<AdvancedIndex> {
 
 /**
  * 判断一个 fumadocs 页面是否为英文翻译版。
- * 翻译版 frontmatter 会声明 `lang: "en"` 且通常 `translatedFrom: "zh"`。
+ * 兼容 frontmatter 语言标记和 Fumadocs 保留的原始 source path。
  */
-export function isEnglishPage(page: Page): boolean {
-  const lang = (page.data as PageData).lang;
-  return lang === "en";
+export function isEnglishPage(page: { data: unknown; path: string }): boolean {
+  const data = page.data as PageData;
+  return (
+    data.lang === "en" ||
+    data.frontmatter?.lang === "en" ||
+    /\.en\.mdx?$/i.test(page.path)
+  );
+}
+
+export function getSearchIndexes(locale: Locale): Promise<AdvancedIndex[]> {
+  // 英文目录包含回退的中文原文。保留其页面路由，但只在中文分片中索引该正文。
+  const pages = source
+    .getPages(locale)
+    .filter(
+      (page) =>
+        !isDraftOrHidden(page) && isEnglishPage(page) === (locale === "en"),
+    );
+  return Promise.all(pages.map(pageToIndex));
 }

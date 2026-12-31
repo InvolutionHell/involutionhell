@@ -101,6 +101,7 @@ jobs:
           curl --fail --silent --show-error --retry 25 --retry-connrefused \
             --retry-delay 1 --max-time 3 --retry-max-time 45 "$origin/site.webmanifest" >/dev/null
           kill -0 "$server"
+          node scripts/verify-doc-search.mjs
           timeout 90s node scripts/verify-security-headers.mjs "$origin"
           # 用临时回环服务验证同源转发，不使用真实登录凭据。
           timeout 45s node scripts/verify-browser-session.mjs "$origin"
