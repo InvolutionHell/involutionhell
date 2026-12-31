@@ -1,4 +1,6 @@
 "use client";
+// 在加载进度校验规则之前关闭浏览器中的动态编译。
+import "@/lib/client-validation";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useAccountForm } from "@/lib/account-form";
