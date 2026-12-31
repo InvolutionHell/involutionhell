@@ -374,6 +374,8 @@ const config = {
         ...config.images.remotePatterns.map(
           ({ hostname }) => `https://${hostname}`,
         ),
+        // 社区分享和审核页用原生图片展示微信封面，不经过 next/image。
+        "https://mmbiz.qpic.cn",
         "https://github.com https://assets.leetcode.com https://assets.leetcode-cn.com",
         "https://*.google-analytics.com https://*.googletagmanager.com",
         httpsOrigin(process.env.R2_PUBLIC_URL),
@@ -387,7 +389,7 @@ const config = {
       ]
         .filter(Boolean)
         .join(" "),
-      // 仅供浏览器本地观察，不配置接收违规详情的远端端点。
+      // 保留报告组供浏览器本地观察，不注册 Reporting-Endpoints，不上传明细。
       "report-to csp",
     ].join("; ");
 

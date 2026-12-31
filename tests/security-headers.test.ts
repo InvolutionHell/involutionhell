@@ -58,6 +58,38 @@ describe("全站安全响应头", () => {
     },
   );
 
+  test("全站规则先匹配，SSO 覆盖只作用于对应路径", async () => {
+    const rules = (await nextConfig.headers?.()) ?? [];
+    const sources = rules.map(({ source }) => source);
+    const globalIndex = sources.indexOf("/:path*");
+    expect(globalIndex).toBeGreaterThanOrEqual(0);
+    expect(sources.indexOf("/:locale/sso/:path*")).toBeGreaterThan(globalIndex);
+
+    const headers = await headersFor("/zh/docs/sso/authorize");
+    expect(headers.get("X-Frame-Options")).toBe("SAMEORIGIN");
+    expect(headers.has("Content-Security-Policy")).toBe(false);
+  });
+
+  test("浏览器本地观察 CSP，不指定报告上传地址", async () => {
+    const headers = await headersFor("/zh/feed");
+    const reporting = headers
+      .get(reportOnly)
+      ?.split(/;\s*/)
+      .filter((part) => /^report-(to|uri)\b/i.test(part));
+    expect(reporting).toEqual(["report-to csp"]);
+    expect(headers.has("Reporting-Endpoints")).toBe(false);
+    expect(headers.has("Report-To")).toBe(false);
+  });
+
+  test("微信分享封面域名只用于图片", async () => {
+    const policy = (await headersFor("/zh/feed")).get(reportOnly);
+    const matches = policy
+      ?.split(/;\s*/)
+      .filter((part) => part.split(" ").includes("https://mmbiz.qpic.cn"))
+      .map((part) => part.split(" ")[0]);
+    expect(matches).toEqual(["img-src"]);
+  });
+
   test("按资源类型匹配外部服务，配置 URL 只暴露来源", async () => {
     vi.stubEnv(
       "NEXT_PUBLIC_SENTRY_DSN",
@@ -79,10 +111,13 @@ describe("全站安全响应头", () => {
         "https://umami.involutionhell.com",
       ]),
     );
-    expect(sources("frame-src")).toContain("https://giscus.app");
+    expect(sources("frame-src")).toEqual(
+      expect.arrayContaining(["https://giscus.app", "https://*.youtube.com"]),
+    );
     expect(sources("connect-src")).toEqual(
       expect.arrayContaining([
         "'self'",
+        "https://api.zotero.org",
         "https://*.google-analytics.com",
         "https://umami.involutionhell.com",
         "https://errors.example.test",
