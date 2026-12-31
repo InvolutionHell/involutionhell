@@ -1,0 +1,54 @@
+---
+title: 学术写作与排版
+description: "用三次响应时间测量写出一页实验报告，练习 LaTeX 公式编号、交叉引用和单位标注。附可直接放进 Overleaf 的完整示例、官方教程与中文视频，最后用期刊模板检查投稿格式。"
+date: "2026-12-27"
+tags:
+  - academic-writing
+  - latex
+  - overleaf
+docId: obbdohsphtzo8s3ze7ph7eb5
+---
+
+## 先写一页实验报告
+
+同一个请求测了三次，耗时分别是 18、22 和 20 毫秒。怎样把这组数据写进论文，让读者能复算平均值？
+
+在 Overleaf 新建空白项目，用下面的代码替换 `main.tex` 的全部内容，再点击 **Recompile**。第一次使用编辑器时，可以跟着 [Overleaf 入门教程](https://www.overleaf.com/learn/latex/Learn_LaTeX_in_30_minutes)创建项目。
+
+```latex
+\documentclass{article}
+\begin{document}
+\section*{Mean response time}
+We measured the response time of the same request three times.
+Let $t_i$ be the time in milliseconds for trial $i$ and $n$ the
+number of trials.
+\begin{equation}
+  \bar{t} = \frac{1}{n}\sum_{i=1}^{n} t_i .
+  \label{eq:mean}
+\end{equation}
+For 18, 22 and 20 ms, Equation~(\ref{eq:mean}) gives a mean of 20 ms.
+\end{document}
+```
+
+在 PDF 中检查两处细节。
+
+- **公式编号**。公式右侧应有 `(1)`，正文也应出现 `Equation (1)`。`\label` 给公式命名，`\ref` 引用对应的编号。如果看到 `??`，检查两处的 `eq:mean` 是否一致，再编译一次。
+- **计算结果**。三次测量之和为 60 毫秒，除以 3 得到 20 毫秒。试把第二次测量改成 28 毫秒，重新计算平均值并把结论改为 22 毫秒。示例中的数值是手写的，编译时不会自动更新。
+
+想试试上下标、分式或求和符号的其他写法，可以对照 [Overleaf 数学公式指南](https://www.overleaf.com/learn/latex/Mathematical_expressions)。
+
+## 按任务选看中文视频
+
+1. **排数学公式**：[如何让数学公式畅游之(一个非常杂乱的)LaTeX学习路径(上)](https://www.bilibili.com/video/BV1gEYVzWEBr/)（YKWTII_0）
+2. **上手 Overleaf**：[8分钟入门 Overleaf & Latex](https://www.bilibili.com/video/BV1cg411V7hW/)（摩摩摩尔）
+3. **写期刊论文**：[26 用LaTeX写期刊论文的详细教程](https://www.bilibili.com/video/BV1JR4y1H7Es/)（记性好的松）
+
+**选看**。想了解辅助写作工具，可以看[科研论文党王炸组合overleaf+Copilot](https://www.bilibili.com/video/BV1RQALePEuu/)（偷懒的Simon）。上面的练习无需安装插件。
+
+## 换成投稿模板
+
+先查目标期刊的作者指南，确认模板版本和投稿要求。也可以在 [Overleaf 模板库](https://www.overleaf.com/latex/templates)查找模板，再和期刊官网核对。复制练习中的正文和公式，保留模板自带的 `\documentclass`。导出 PDF 后，请同学只看这一页，核对编号、单位和平均值。
+
+投稿前可以接着读[科研方法论中的投稿建议](/zh/docs/learn/ai/methodology/research-methodology)。
+
+> [原始资源清单](https://github.com/InvolutionHell/involutionhell/issues/169)中的第五项《研究生工作从0到1的过程分享》（`BV18fp4zTE6s`）在 2026 年 12 月 27 日核对时已无法访问。

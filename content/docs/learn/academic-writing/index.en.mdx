@@ -1,0 +1,60 @@
+---
+title: Academic Writing and Typesetting
+description: "Write a one-page lab report in Overleaf using three response times. Compile a complete LaTeX example, check equation references and units, then move the draft into a journal template."
+date: "2026-12-27"
+tags:
+  - academic-writing
+  - latex
+  - overleaf
+docId: obbdohsphtzo8s3ze7ph7eb5
+lang: en
+translatedFrom: zh
+translatedAt: 2026-12-31T20:28:02Z
+translatorAgent: codex
+---
+
+## Write a one-page lab report
+
+Three runs of the same request took 18, 22 and 20 milliseconds. How would you report these results so a reader can reproduce the mean?
+
+Create a blank project in Overleaf, replace the contents of `main.tex` with the example below and select **Recompile**. If you need help creating a project, follow [Overleaf’s introductory tutorial](https://www.overleaf.com/learn/latex/Learn_LaTeX_in_30_minutes).
+
+```latex
+\documentclass{article}
+\begin{document}
+\section*{Mean response time}
+We measured the response time of the same request three times.
+Let $t_i$ be the time in milliseconds for trial $i$ and $n$ the
+number of trials.
+\begin{equation}
+  \bar{t} = \frac{1}{n}\sum_{i=1}^{n} t_i .
+  \label{eq:mean}
+\end{equation}
+For 18, 22 and 20 ms, Equation~(\ref{eq:mean}) gives a mean of 20 ms.
+\end{document}
+```
+
+Check two things in the PDF.
+
+- **Equation numbers**. Look for `(1)` beside the equation and `Equation (1)` in the sentence below it. The `\label` command names the equation and `\ref` inserts its number. If you see `??`, check that both commands use `eq:mean` and compile again.
+- **Arithmetic**. The three measurements total 60 ms, so their mean is 20 ms. Change the second measurement to 28 ms, recalculate the mean and update the conclusion to 22 ms. The numbers in this example are plain text. Compiling the document leaves them unchanged.
+
+For more ways to typeset subscripts, fractions and sums, see [Overleaf’s guide to mathematical expressions](https://www.overleaf.com/learn/latex/Mathematical_expressions).
+
+## Choose a video by task
+
+The following videos are in Chinese. You can complete the exercise above using the English guides alone.
+
+1. **Typeset equations** — [如何让数学公式畅游之(一个非常杂乱的)LaTeX学习路径(上)](https://www.bilibili.com/video/BV1gEYVzWEBr/) by YKWTII_0
+2. **Get started with Overleaf** — [8分钟入门 Overleaf & Latex](https://www.bilibili.com/video/BV1cg411V7hW/) by 摩摩摩尔
+3. **Write a journal article** — [26 用LaTeX写期刊论文的详细教程](https://www.bilibili.com/video/BV1JR4y1H7Es/) by 记性好的松
+
+**Optional**. For a look at writing tools, watch [科研论文党王炸组合overleaf+Copilot](https://www.bilibili.com/video/BV1RQALePEuu/) by 偷懒的Simon. The exercise requires no plug-ins.
+
+## Move your draft into a journal template
+
+Check the journal’s instructions for authors to find the required template and submission format. If you use [Overleaf’s template gallery](https://www.overleaf.com/latex/templates), check the version against the journal’s website. Copy the text and equation into the template, keeping its own `\documentclass`. Export the PDF and ask a classmate to check the equation number, units and mean using only that page.
+
+For more on submitting a manuscript, see [Research Methodology](/en/docs/learn/ai/methodology/research-methodology).
+
+> The fifth item on the [original resource list](https://github.com/InvolutionHell/involutionhell/issues/169), “研究生工作从0到1的过程分享” (`BV18fp4zTE6s`), was unavailable when checked on December 27, 2026.
