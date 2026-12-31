@@ -108,8 +108,13 @@ export async function loadBrowserSession(): Promise<Session | null> {
   const saved = snapshot();
   const migrate = !saved.marker && saved.legacy;
   return withSessionLock(migrate ? "exclusive" : "shared", async () => {
-    // 等锁时其他标签可能已完成迁移或换号，禁止再交换之前看到的旧令牌。
-    if (!saved.unchanged()) return null;
+    // 排在前面的登录可能刚写入本页标记，当前标签不会再收到自己的 storage 事件。
+    // 仅核验锁内的有效新标记，不重放旧令牌，也不在退出后用空标记恢复 Cookie。
+    if (!saved.unchanged()) {
+      const latest = snapshot();
+      if (!latest.marker) return null;
+      return readSession(latest, { action: "current", marker: latest.marker });
+    }
     return readSession(
       saved,
       migrate

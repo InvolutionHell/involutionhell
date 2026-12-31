@@ -161,7 +161,39 @@ describe("退出与跨标签切换", () => {
     expect([...stored]).toEqual([["satoken", "newer"]]);
   });
 
-  it("等跨标签写锁期间已换号，不再发送过时的迁移与退出请求", async () => {
+  it("登录交换排在核验之前时，核验采用锁内刚完成的登录", async () => {
+    // 用微任务按申请顺序授锁，模拟本页等待登录期间另一标签写入标记并触发核验。
+    let queue: Promise<unknown> = Promise.resolve();
+    const lock = vi.fn(
+      (_name: string, _options: LockOptions, run: () => Promise<unknown>) => {
+        queue = queue.then(run);
+        return queue;
+      },
+    );
+    vi.stubGlobal("window", { navigator: { locks: { request: lock } } });
+    request
+      .mockResolvedValueOnce(Response.json(session))
+      .mockResolvedValueOnce(Response.json(session));
+    const login = exchangeSession(legacy);
+    stored.set(SESSION_MARKER_KEY, other);
+    const refresh = loadBrowserSession();
+    expect(request).not.toHaveBeenCalled();
+    await expect(login).resolves.toEqual(session);
+    await expect(refresh).resolves.toEqual(session);
+    expect(lock.mock.calls.map(([, options]) => options.mode)).toEqual([
+      "exclusive",
+      "shared",
+    ]);
+    expect(
+      request.mock.calls.map(([, init]) => JSON.parse(String(init?.body))),
+    ).toEqual([
+      { action: "exchange", token: legacy },
+      { action: "current", marker },
+    ]);
+    expect(getSessionMarker()).toBe(marker);
+  });
+
+  it("等跨标签写锁期间已换号，只核验新标记，不迁移或退出旧账号", async () => {
     stored.set("satoken", legacy);
     const lock = vi.fn(
       async (
@@ -176,12 +208,30 @@ describe("退出与跨标签切换", () => {
       },
     );
     vi.stubGlobal("window", { navigator: { locks: { request: lock } } });
-    await expect(loadBrowserSession()).resolves.toBeNull();
+    const latest = { marker: other, user: { id: 2, username: "bob" } };
+    request.mockResolvedValueOnce(Response.json(latest));
+    await expect(loadBrowserSession()).resolves.toEqual(latest);
     stored.set(SESSION_MARKER_KEY, marker);
     await endBrowserSession(marker);
     expect(lock).toHaveBeenCalledTimes(2);
-    expect(request).not.toHaveBeenCalled();
+    expectPost({ action: "current", marker: other });
     expect(getSessionMarker()).toBe(other);
+  });
+
+  it("等锁期间已退出，不以空标记恢复旧会话", async () => {
+    stored.set(SESSION_MARKER_KEY, marker);
+    const lock = (
+      _name: string,
+      _options: LockOptions,
+      run: () => Promise<unknown>,
+    ) => {
+      stored.delete(SESSION_MARKER_KEY);
+      return run();
+    };
+    vi.stubGlobal("window", { navigator: { locks: { request: lock } } });
+    await expect(loadBrowserSession()).resolves.toBeNull();
+    expect(request).not.toHaveBeenCalled();
+    expect(getSessionMarker()).toBeNull();
   });
 
   it("确认退出后删除当前标记，旧标签不能注销新用户", async () => {
