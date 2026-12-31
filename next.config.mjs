@@ -38,6 +38,8 @@ function httpsOrigin(value) {
 /** @type {import('next').NextConfig} */
 const config = {
   reactStrictMode: true,
+  // 自托管容器只复制独立运行包，开发环境与常规构建保留默认输出。
+  ...(process.env.IH_STANDALONE === "1" ? { output: "standalone" } : {}),
   // 强制锁定 turbopack 和 SSR file tracing 的根目录到 frontend/ 自己，
   // 避免上层意外 lockfile 把 root 推错（详见文件顶部注释）。
   turbopack: {
