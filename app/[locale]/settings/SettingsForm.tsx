@@ -3,11 +3,10 @@
 // 用户偏好设置表单（Client Component）
 // 负责：拉取偏好数据、渲染编辑 UI、提交保存、同步 ThemeProvider
 
-import { getSessionMarker } from "@/lib/browser-session";
-import { useEffect, useRef, useState } from "react";
+import { useAccountForm, type AccountForm } from "@/lib/account-form";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useAuth } from "@/lib/use-auth";
 import { useTheme } from "@/app/components/ThemeProvider";
 
 // 与后端 preferences 字段一一对应
@@ -22,6 +21,23 @@ const DEFAULT_PREFS: UserPreferences = {
   language: "zh",
   aiDefaultProvider: "intern",
 };
+
+// 设置与个人资料共用同一个接口，只读写这个表单负责的字段。
+export function settingsPreferences(
+  raw: Partial<UserPreferences>,
+): UserPreferences {
+  return {
+    theme:
+      raw.theme === "light" || raw.theme === "dark"
+        ? raw.theme
+        : DEFAULT_PREFS.theme,
+    language: raw.language === "en" ? "en" : DEFAULT_PREFS.language,
+    aiDefaultProvider:
+      raw.aiDefaultProvider === "openai" || raw.aiDefaultProvider === "gemini"
+        ? raw.aiDefaultProvider
+        : DEFAULT_PREFS.aiDefaultProvider,
+  };
+}
 
 // 从 document.cookie 读取 locale，返回 "zh" | "en" | null
 function getLocaleCookie(): "zh" | "en" | null {
@@ -42,7 +58,28 @@ function SkeletonRow() {
 }
 
 export function SettingsForm() {
-  const { status } = useAuth();
+  const { status, form } = useAccountForm();
+  const router = useRouter();
+  useEffect(() => {
+    if (status === "unauthenticated") {
+      router.replace("/login?redirect=/settings");
+    }
+  }, [status, router]);
+  if (!form) return status === "loading" ? <SettingsSkeleton /> : null;
+  return <SettingsFields key={form.key} form={form} />;
+}
+
+function SettingsSkeleton() {
+  return (
+    <div className="flex flex-col gap-8">
+      <SkeletonRow />
+      <SkeletonRow />
+      <SkeletonRow />
+    </div>
+  );
+}
+
+function SettingsFields({ form }: { form: AccountForm }) {
   const { theme: currentTheme, setTheme } = useTheme();
   const router = useRouter();
   const t = useTranslations("settings");
@@ -63,12 +100,13 @@ export function SettingsForm() {
   // toast 定时器 ref：新 toast / 卸载时清掉旧 timer，避免 setState on unmounted
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // 未登录时重定向
-  useEffect(() => {
-    if (status === "unauthenticated") {
-      router.replace("/login?redirect=/settings");
+  const showToast = useCallback((type: "success" | "error", msg: string) => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
     }
-  }, [status, router]);
+    setToast({ type, msg });
+    toastTimerRef.current = setTimeout(() => setToast(null), 3000);
+  }, []);
 
   // 监听全局 ThemeProvider 的主题变化（比如 Header 的 ThemeToggle）
   // 把变化同步到表单选中态，避免"外部切换了但 settings 还显示旧值"
@@ -82,42 +120,30 @@ export function SettingsForm() {
 
   // 拉取偏好数据
   useEffect(() => {
-    if (status !== "authenticated") return;
-    const marker = getSessionMarker();
-    // 会话标记缺失时立刻结束 loading 并提示 + 跳转，否则页面会卡在骨架屏
-    if (!marker) {
-      setLoading(false);
-      showToast("error", t("toast.tokenMissing"));
-      router.replace("/login?redirect=/settings");
-      return;
-    }
-
-    fetch("/api/user-center/preferences", {
-      headers: { satoken: marker },
-    })
+    const controller = new AbortController();
+    form
+      .request("/api/user-center/preferences", { signal: controller.signal })
       .then((res) => {
+        if (!res || controller.signal.aborted) return;
         if (!res.ok) throw new Error(t("toast.fetchFail"));
-        return res.json();
-      })
-      .then((body) => {
+        const { body } = res;
         if (body?.success && body?.data) {
-          const merged = { ...DEFAULT_PREFS, ...body.data };
-          // 表单显示后端的"已保存"值；但不强制 setTheme 覆盖
-          // 因为用户可能在别处用 ThemeToggle 改过本地主题，
-          // 以本地当前主题为准，后端值只是表单的初始显示
-          setPrefs({
-            ...merged,
-            theme: currentTheme as UserPreferences["theme"],
-          });
+          // 保留用户在等待期间通过顶栏切换的当前主题。
+          setPrefs((current) => ({
+            ...settingsPreferences(body.data),
+            theme: current.theme,
+          }));
         }
       })
       .catch(() => {
-        showToast("error", t("toast.loadError"));
+        if (!controller.signal.aborted && form.isCurrent())
+          showToast("error", t("toast.loadError"));
       })
-      .finally(() => setLoading(false));
-    // setTheme 是 ThemeProvider 提供的稳定引用，router 同理；这里依赖 status 变化触发
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status]);
+      .finally(() => {
+        if (!controller.signal.aborted && form.isCurrent()) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [form, showToast, t]);
 
   // 组件卸载时清掉残留 toast timer
   useEffect(() => {
@@ -128,36 +154,24 @@ export function SettingsForm() {
     };
   }, []);
 
-  function showToast(type: "success" | "error", msg: string) {
-    if (toastTimerRef.current) {
-      clearTimeout(toastTimerRef.current);
-    }
-    setToast({ type, msg });
-    toastTimerRef.current = setTimeout(() => setToast(null), 3000);
-  }
-
   async function handleSave() {
-    const marker = getSessionMarker();
-    // 会话标记缺失时给明确反馈并跳转登录，而不是静默返回让用户摸不着头脑
-    if (!marker) {
+    if (!form.isCurrent()) {
       showToast("error", t("toast.tokenMissingSave"));
-      router.replace("/login?redirect=/settings");
       return;
     }
     setSaving(true);
     try {
-      const res = await fetch("/api/user-center/preferences", {
+      const res = await form.request("/api/user-center/preferences", {
         method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-          satoken: marker,
-        },
-        body: JSON.stringify(prefs),
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(settingsPreferences(prefs)),
       });
-      if (!res.ok) throw new Error(t("toast.saveFail"));
-      const body = await res.json();
+      if (!res || !form.isCurrent()) return;
+      if (!res.ok || !res.body || res.body.success === false)
+        throw new Error(t("toast.saveFail"));
+      const { body } = res;
       if (body?.data) {
-        const merged: UserPreferences = { ...DEFAULT_PREFS, ...body.data };
+        const merged = settingsPreferences(body.data);
         setPrefs(merged);
         // 主题变化立即同步到 ThemeProvider（同步写 localStorage）
         setTheme(merged.theme);
@@ -168,25 +182,13 @@ export function SettingsForm() {
       }
       showToast("success", t("toast.saveSuccess"));
     } catch {
-      showToast("error", t("toast.saveFail"));
+      if (form.isCurrent()) showToast("error", t("toast.saveFail"));
     } finally {
-      setSaving(false);
+      if (form.isCurrent()) setSaving(false);
     }
   }
 
-  // 加载中或未登录均显示骨架屏，避免闪烁
-  if (status === "loading" || loading) {
-    return (
-      <div className="flex flex-col gap-8">
-        <SkeletonRow />
-        <SkeletonRow />
-        <SkeletonRow />
-      </div>
-    );
-  }
-
-  // 未认证时页面已重定向，此处不需要渲染
-  if (status === "unauthenticated") return null;
+  if (loading) return <SettingsSkeleton />;
 
   const themeOptions: { value: UserPreferences["theme"]; label: string }[] = [
     { value: "light", label: t("theme.light") },
@@ -234,6 +236,7 @@ export function SettingsForm() {
               key={value}
               type="button"
               onClick={() => {
+                if (!form.isCurrent()) return;
                 // 立即同步到 ThemeProvider，避免"表单已选但页面没变"的割裂感
                 setPrefs((p) => ({ ...p, theme: value }));
                 setTheme(value);
@@ -261,6 +264,7 @@ export function SettingsForm() {
               key={value}
               type="button"
               onClick={() => {
+                if (!form.isCurrent()) return;
                 setPrefs((p) => ({ ...p, language: value }));
                 // 写 cookie 覆盖 middleware 的 IP 判断，让文档页 Server Component 读取
                 document.cookie = `locale=${value};path=/;max-age=${60 * 60 * 24 * 365};samesite=lax`;
