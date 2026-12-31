@@ -37,6 +37,8 @@ const LEETCODE_PATH_TAIL = "/docs/career/interview-prep/leetcode";
 const LEETCODE_OLD_PATH_TAIL = "/docs/CommunityShare/Leetcode";
 
 const intlMiddleware = createMiddleware(routing);
+// 文档详情由页面按实际译本生成 hreflang，避免 Link 头无条件宣告所有语言。
+const docsMiddleware = createMiddleware({ ...routing, alternateLinks: false });
 
 // Bot / vulnerability scanner path patterns —— 在 edge 早返 404，不让进 Fluid。
 // 维护约束：
@@ -147,6 +149,9 @@ export function proxy(req: NextRequest) {
   }
 
   // 3. 其它请求交给 next-intl 处理 locale routing
+  if (/^\/(?:zh|en)\/docs\/.+/.test(req.nextUrl.pathname)) {
+    return docsMiddleware(req);
+  }
   return intlMiddleware(req);
 }
 

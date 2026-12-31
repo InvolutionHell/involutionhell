@@ -1,6 +1,8 @@
 import { docs } from "@/.source";
 import { loader, getSlugs } from "fumadocs-core/source";
 import { defineI18n } from "fumadocs-core/i18n";
+import { routing, type Locale } from "@/i18n/routing";
+import { isDraftOrHidden } from "./doc-entry";
 import { convertSlugToPinyin } from "./leetcode-slug";
 
 /**
@@ -23,6 +25,13 @@ import { convertSlugToPinyin } from "./leetcode-slug";
  * 件自动加（fumadocs baseUrl 仍为 /docs，next-intl 把整个路径前缀成
  * /<locale>/docs）。fumadocs 自身不再做 URL 重写。
  */
+// Both legacy space/case filenames are the same document ID as the newer
+// kebab-case zh/en copies. Retain the old Markdown in Git, but do not publish
+// duplicate routes. Fumadocs' dot parser strips the locale suffix from this
+// virtual storage key before transformers run.
+const RETIRED_COUNTING_STARS_PATH =
+  "career/interview-prep/leetcode/Counting Stars-Inter-Uni Programming Contest.md";
+
 const i18n = defineI18n({
   languages: ["zh", "en"],
   defaultLanguage: "zh",
@@ -36,6 +45,7 @@ export const source = loader({
   i18n,
   transformers: [
     ({ storage }) => {
+      storage.delete(RETIRED_COUNTING_STARS_PATH);
       for (const path of storage.getFiles()) {
         const file = storage.read(path);
         if (
@@ -53,3 +63,15 @@ export const source = loader({
     },
   ],
 });
+
+// 回退时 page.locale 仍是请求语言，只有 path 保留了 dot parser 的原文件名。
+export function getDocLocale(path: string): Locale {
+  return /\.en\.mdx?$/.test(path) ? "en" : "zh";
+}
+
+export function getPublishedDocLocales(slugs: string[]) {
+  return routing.locales.filter((locale) => {
+    const page = source.getPage(slugs, locale);
+    return page && getDocLocale(page.path) === locale && !isDraftOrHidden(page);
+  });
+}
