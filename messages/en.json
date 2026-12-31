@@ -531,6 +531,13 @@
       "yearsAgo": "{n}y ago"
     }
   },
+  "docReading": {
+    "minutes": "{minutes} min read",
+    "updated": "Last updated",
+    "unknown": "No recorded human edits",
+    "previous": "Previous",
+    "next": "Next"
+  },
   "docShare": {
     "ariaLabel": "Copy page link",
     "copy": "Copy link",

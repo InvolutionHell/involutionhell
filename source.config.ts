@@ -4,6 +4,7 @@ import {
   frontmatterSchema,
 } from "fumadocs-mdx/config";
 import { TRY_LINK_RULE, workFrontmatterFields } from "./lib/works-schema";
+import { remarkReadingTime } from "./lib/doc-reading";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import { visit } from "unist-util-visit";
@@ -148,7 +149,9 @@ const imageOptions = {
 export default defineConfig({
   mdxOptions: {
     // 支持 LaTeX 公式 + 规范化代码块 + h1 降级避免双 h1
+    valueToExport: ["readingMinutes"],
     remarkPlugins: [
+      remarkReadingTime,
       remarkMath,
       remarkNormalizeCodeLang,
       remarkShiftHeadingIfH1,

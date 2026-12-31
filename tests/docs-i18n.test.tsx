@@ -1,4 +1,5 @@
 import Giscus from "@giscus/react";
+import { DocsPage, type DocsPageProps } from "fumadocs-ui/page";
 import { createTranslator, NextIntlClientProvider } from "next-intl";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,6 +11,7 @@ import sitemap from "@/app/sitemap";
 import { SITE_URL } from "@/lib/site-url";
 import { source } from "@/lib/source";
 import en from "@/messages/en.json";
+import zh from "@/messages/zh.json";
 
 // 只替换 MDX 编译产物，保留 lib/source 的真实 loader、语言回退和 slug 转换。
 vi.mock("@/.source", () => {
@@ -21,7 +23,10 @@ vi.mock("@/.source", () => {
     };
   }
   const files = [
-    doc("guide/intro.mdx", "中文原文", { docId: " intro-id " }),
+    doc("guide/intro.mdx", "中文原文", {
+      docId: " intro-id ",
+      readingMinutes: 3,
+    }),
     doc("guide/both/index.mdx", "双语"),
     doc("guide/both/index.en.mdx", "Translated"),
     doc("guide/only.en.md", "English only"),
@@ -51,12 +56,31 @@ vi.mock("@/.source", () => {
   };
 });
 
-vi.mock("next-intl/server", () => ({
-  setRequestLocale: vi.fn(),
-  getTranslations: async (namespace: "docs") =>
-    createTranslator({ locale: "en", messages: en, namespace }),
+vi.mock("@/generated/doc-updates.json", () => ({
+  default: {
+    "guide/intro.mdx": "2025-11-20T23:59:00-08:00",
+    "guide/both/index.mdx": "2025-10-30T01:00:00+08:00",
+    "guide/both/index.en.mdx": "2025-12-10T01:00:00+08:00",
+  },
 }));
-vi.mock("fumadocs-ui/page", () => ({ DocsPage: "main", DocsBody: "article" }));
+vi.mock("next-intl/server", () => {
+  let locale = "zh";
+  return {
+    setRequestLocale: (value: string) => {
+      locale = value;
+    },
+    getTranslations: async (namespace: "docs" | "docReading") =>
+      createTranslator({
+        locale,
+        messages: locale === "zh" ? zh : en,
+        namespace,
+      }),
+  };
+});
+vi.mock("fumadocs-ui/page", () => ({
+  DocsPage: vi.fn(({ children }: DocsPageProps) => <main>{children}</main>),
+  DocsBody: "article",
+}));
 vi.mock("@/mdx-components", () => ({ getMDXComponents: () => ({}) }));
 vi.mock("@/app/components/EditOnGithub", () => ({ EditOnGithub: () => null }));
 vi.mock("@/app/components/Contributors", () => ({ Contributors: () => null }));
@@ -104,6 +128,35 @@ describe("文档语言回退", () => {
     vi.stubGlobal("fetch", vi.fn());
   });
   afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    ["zh", "预计阅读 3 分钟", "上一篇", "下一篇", "both"],
+    ["en", "3 min read", "Previous", "Next", "only"],
+  ])(
+    "原文和回退页使用 %s 的阅读文案和目录，日期取实际正文",
+    async (locale, minutes, prev, next, slug) => {
+      const html = await renderDoc(locale, "intro");
+      expect(html).toContain(minutes);
+      expect(html).toContain(
+        '<time dateTime="2025-11-20T23:59:00-08:00">2025-11-20</time>',
+      );
+      expect(html).toContain('"dateModified":"2025-11-20T23:59:00-08:00"');
+      const items = vi.mocked(DocsPage).mock.lastCall?.[0].footer?.items;
+      expect(items?.previous).toMatchObject({ description: prev });
+      expect(items?.next).toMatchObject({
+        description: next,
+        url: `/${locale}/docs/guide/${slug}`,
+      });
+    },
+  );
+
+  it("译文只展示本语言的人工修改时间，未知时不生成日期", async () => {
+    expect(await renderDoc("en", "both")).toContain("2025-12-10");
+    expect(await renderDoc("zh", "both")).toContain("2025-10-30");
+    const html = await renderDoc("en", "only");
+    expect(html).toContain(en.docReading.unknown);
+    expect(html).not.toContain("dateModified");
+  });
 
   it("英文路由继续预渲染中文原文，顶部提示，评论仍用英文和原 docId", async () => {
     const slug = ["guide", "intro"];
@@ -188,7 +241,10 @@ describe("文档语言回退", () => {
 
   it("only publishes the current Counting Stars document in both languages", async () => {
     const prefix = ["career", "interview-prep", "leetcode"];
-    const legacy = [...prefix, "Counting%20Stars-Inter-Uni%20Programming%20Contest"];
+    const legacy = [
+      ...prefix,
+      "Counting%20Stars-Inter-Uni%20Programming%20Contest",
+    ];
     const current = [...prefix, "counting-stars-inter-uni-programming-contest"];
     const oldPath = "/docs/" + legacy.join("/");
     const newPath = "/docs/" + current.join("/");
@@ -200,15 +256,19 @@ describe("文档语言回退", () => {
       expect(source.getPage(current, locale)?.data.title).toBe(
         locale === "zh" ? "Current Chinese edition" : "Current English edition",
       );
-      expect(source.getPages(locale).map((page) => page.slugs)).not.toContainEqual(
-        legacy,
-      );
+      expect(
+        source.getPages(locale).map((page) => page.slugs),
+      ).not.toContainEqual(legacy);
       expect(JSON.stringify(source.getPageTree(locale))).not.toContain(
         "Retired",
       );
       expect(params).not.toContainEqual({ locale, slug: legacy });
       expect(params).toContainEqual({ locale, slug: current });
-      expect(entries.some((entry) => entry.url === `${SITE_URL}/${locale}${oldPath}`)).toBe(false);
+      expect(
+        entries.some(
+          (entry) => entry.url === `${SITE_URL}/${locale}${oldPath}`,
+        ),
+      ).toBe(false);
       const entry = entries.find(
         (entry) => entry.url === `${SITE_URL}/${locale}${newPath}`,
       );

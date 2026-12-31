@@ -24,6 +24,8 @@ import { DocHistoryPanel } from "@/app/components/DocHistoryPanel";
 import { DocShareButton } from "@/app/components/DocShareButton";
 import { routing } from "@/i18n/routing";
 import { type PageData } from "@/app/types/doc";
+import { getDocUpdatedAt } from "@/lib/doc-updates";
+import { getDocNeighbours } from "@/lib/doc-navigation";
 
 // 优先用 BACKEND_URL（本地开发/Vercel 配置），兜底用生产地址避免 localhost 连不上
 const BACKEND_URL = process.env.BACKEND_URL ?? "https://api.involutionhell.com";
@@ -122,6 +124,9 @@ export default async function DocPage({ params }: Param) {
     getDocContributorsByPath(page.file.path) ||
     getDocContributorsByDocId(docIdFromPage);
   const Mdx = page.data.body;
+  const t = await getTranslations("docReading");
+  const updatedAt = getDocUpdatedAt(page.path);
+  const { previous, next } = getDocNeighbours(locale, page.url);
 
   const contentLocale = getDocLocale(page.path);
   const fallbackNotice =
@@ -147,6 +152,7 @@ export default async function DocPage({ params }: Param) {
     "@context": "https://schema.org",
     "@type": "TechArticle",
     headline: page.data.title,
+    dateModified: updatedAt,
     description: articleDescription,
     url: docUrl,
     inLanguage: contentLocale === "en" ? "en-US" : "zh-CN",
@@ -189,7 +195,23 @@ export default async function DocPage({ params }: Param) {
         // eslint-disable-next-line react/no-danger
         dangerouslySetInnerHTML={{ __html: safeJsonLdString(breadcrumbJsonLd) }}
       />
-      <DocsPage toc={page.data.toc}>
+      <DocsPage
+        toc={page.data.toc}
+        footer={{
+          items: {
+            previous: previous && {
+              name: previous.name,
+              url: previous.url,
+              description: t("previous"),
+            },
+            next: next && {
+              name: next.name,
+              url: next.url,
+              description: t("next"),
+            },
+          },
+        }}
+      >
         <DocsBody>
           {fallbackNotice && (
             <p
@@ -200,9 +222,24 @@ export default async function DocPage({ params }: Param) {
             </p>
           )}
           <div className="mb-6 flex flex-col gap-3 border-b border-border pb-6 md:mb-8 md:flex-row md:items-start md:justify-between">
-            <h1 className="text-3xl font-extrabold tracking-tight md:text-4xl">
-              {page.data.title}
-            </h1>
+            <div>
+              <h1 className="text-3xl font-extrabold tracking-tight md:text-4xl">
+                {page.data.title}
+              </h1>
+              <div className="not-prose mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
+                {data.readingMinutes && (
+                  <span>{t("minutes", { minutes: data.readingMinutes })}</span>
+                )}
+                {updatedAt ? (
+                  <span>
+                    {t("updated")}{" "}
+                    <time dateTime={updatedAt}>{updatedAt.slice(0, 10)}</time>
+                  </span>
+                ) : (
+                  <span>{t("unknown")}</span>
+                )}
+              </div>
+            </div>
             <div className="flex items-center gap-2">
               <DocShareButton />
               <EditOnGithub href={editUrl} />
