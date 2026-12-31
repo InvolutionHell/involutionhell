@@ -498,7 +498,7 @@ export default async function UserProfilePage({ params }: Param) {
               </div>
               <div className="flex items-center gap-3">
                 {/* 编辑入口：只有本人登录状态下才显示；访问者判定由 EditProfileForm 内部做，
-                    这里不做服务端鉴权，因为 satoken 存 localStorage，SSR 拿不到用户 */}
+                    当前用户由客户端会话接口确认。 */}
                 <EditLinkIfOwner
                   ownerGithubId={user.githubId ?? null}
                   ownerUsername={user.username}

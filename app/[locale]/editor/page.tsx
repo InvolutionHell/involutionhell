@@ -3,25 +3,30 @@
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/use-auth";
+import { useEditorStore } from "@/lib/editor-store";
 import { EditorPageClient } from "./EditorPageClient";
 
 /**
  * 编辑器页面 - 客户端组件
- * token 存在 localStorage，无法在服务端读取，因此改用客户端鉴权
+ * 在客户端核验当前会话后再挂载对应用户的草稿。
  */
 export default function EditorPage() {
   const { user, status } = useAuth();
   const router = useRouter();
+  const ownerId = useEditorStore((state) => state.ownerId);
 
   useEffect(() => {
     // 状态确认后，未登录则跳转到登录页
     if (status === "unauthenticated") {
+      if (ownerId !== null) useEditorStore.getState().reset();
       router.replace("/login?callbackUrl=/editor");
+    } else if (user && user.id !== ownerId) {
+      useEditorStore.getState().reset(user.id);
     }
-  }, [status, router]);
+  }, [status, router, user, ownerId]);
 
   // 加载中显示骨架占位
-  if (status === "loading") {
+  if (status === "loading" || (user && user.id !== ownerId)) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center">
         <div className="size-8 rounded-full bg-muted animate-pulse" />

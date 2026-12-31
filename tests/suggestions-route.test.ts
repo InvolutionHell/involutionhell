@@ -43,6 +43,7 @@ describe("/api/suggestions 模型选择", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.clearAllMocks();
+    vi.restoreAllMocks();
   });
 
   it("自带 key 的 provider 用用户自己的模型，不进公共缓存（即使服务端配了 ZHIPU）", async () => {
@@ -63,5 +64,33 @@ describe("/api/suggestions 模型选择", () => {
     expect(generateText).toHaveBeenCalledWith(
       expect.objectContaining({ model: { provider: "glm" } }),
     );
+  });
+
+  it("包含用户原话的追问不进入公共缓存", async () => {
+    await post({
+      messages: [
+        {
+          role: "user",
+          parts: [{ type: "text", text: "private-test-question" }],
+        },
+      ],
+    });
+    expect(unstableCache).not.toHaveBeenCalled();
+    expect(generateText).toHaveBeenCalledOnce();
+  });
+
+  it("供应商异常和解析失败不记录或回显原始内容", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const key = "fake-private-key";
+    const options = { messages: [], provider: "gemini", apiKey: key };
+    generateText.mockRejectedValueOnce(new Error("Invalid API key " + key));
+    const failed = await post(options);
+    expect(failed.status).toBe(500);
+    expect(await failed.text()).not.toContain(key);
+    generateText.mockResolvedValueOnce({ text: key });
+    const invalid = await post(options);
+    expect(await invalid.json()).toEqual({ questions: [] });
+    expect(log.mock.calls.flat().map(String).join()).not.toContain(key);
+    expect(unstableCache).not.toHaveBeenCalled();
   });
 });

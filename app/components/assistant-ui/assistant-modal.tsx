@@ -20,6 +20,14 @@ interface AssistantModalProps {
   isLoadingWelcome?: boolean;
 }
 
+function rememberClosedBubble() {
+  try {
+    sessionStorage.setItem("ai-bubble-closed", "true");
+  } catch {
+    // 浏览器禁用存储时，只在当前页面隐藏气泡。
+  }
+}
+
 export const AssistantModal: FC<AssistantModalProps> = ({
   errorMessage,
   showSettingsAction = false,
@@ -40,7 +48,12 @@ export const AssistantModal: FC<AssistantModalProps> = ({
 
   useEffect(() => {
     // 检查本次访问是否已关闭过气泡
-    const bubbleClosed = sessionStorage.getItem("ai-bubble-closed");
+    let bubbleClosed;
+    try {
+      bubbleClosed = sessionStorage.getItem("ai-bubble-closed");
+    } catch {
+      return;
+    }
 
     if (!bubbleClosed) {
       // 页面加载后2秒显示气泡提示
@@ -51,7 +64,7 @@ export const AssistantModal: FC<AssistantModalProps> = ({
       // 15秒后自动关闭气泡
       const hideTimer = setTimeout(() => {
         setShowBubble(false);
-        sessionStorage.setItem("ai-bubble-closed", "true");
+        rememberClosedBubble();
       }, 17000); // 2秒显示 + 15秒停留 = 17秒
 
       return () => {
@@ -63,8 +76,7 @@ export const AssistantModal: FC<AssistantModalProps> = ({
 
   const handleCloseBubble = () => {
     setShowBubble(false);
-    // 记录本次访问已关闭气泡
-    sessionStorage.setItem("ai-bubble-closed", "true");
+    rememberClosedBubble();
   };
 
   return (

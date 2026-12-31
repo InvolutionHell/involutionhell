@@ -7,6 +7,7 @@ import {
   useImperativeHandle,
 } from "react";
 import { Crepe } from "@milkdown/crepe";
+import { editorViewCtx } from "@milkdown/kit/core";
 import type { ImageBlockFeatureConfig } from "@milkdown/crepe/feature/image-block";
 import {
   upload,
@@ -14,22 +15,23 @@ import {
   type Uploader,
 } from "@milkdown/kit/plugin/upload";
 import type { Node as ProsemirrorNode } from "@milkdown/kit/prose/model";
-import { useImageBuffer } from "@/app/components/hooks/useImageBuffer";
-import { useEditorStore } from "@/lib/editor-store";
+import { getLocalImageUrls, useEditorStore } from "@/lib/editor-store";
 
 // 导入 Crepe 主题样式
 import "@milkdown/crepe/theme/common/style.css";
 import "@milkdown/crepe/theme/frame.css";
 
 interface MarkdownEditorProps {
-  onImagesChange?: (count: number) => void;
   defaultMarkdown: string;
 }
 
 export interface MarkdownEditorHandle {
-  getImages: () => Map<string, File>;
-  removeUnreferencedImages: (markdown: string) => number;
-  clearImages: () => void;
+  getSnapshot: () => ReturnType<typeof readDraft> | undefined;
+}
+
+function readDraft(crepe: Crepe) {
+  const { doc } = crepe.editor.ctx.get(editorViewCtx).state;
+  return { markdown: crepe.getMarkdown(), imageUrls: getLocalImageUrls(doc) };
 }
 
 /**
@@ -43,44 +45,39 @@ export interface MarkdownEditorHandle {
 export const MarkdownEditor = forwardRef<
   MarkdownEditorHandle,
   MarkdownEditorProps
->(function MarkdownEditor({ onImagesChange, defaultMarkdown }, ref) {
+>(function MarkdownEditor({ defaultMarkdown }, ref) {
   const editorRef = useRef<HTMLDivElement>(null);
-  const crepeInstanceRef = useRef<Crepe | null>(null);
-  const isLoadingRef = useRef(false);
-  const markdownRef = useRef(useEditorStore.getState().markdown);
-  const lastDefaultMarkdownRef = useRef<string | null>(null);
-  const { markdown, setMarkdown } = useEditorStore();
-  const { appendFile, cleanupUnreferenced, clearAll, getSnapshot } =
-    useImageBuffer(onImagesChange);
-
-  markdownRef.current = markdown;
+  const crepeRef = useRef<Crepe | null>(null);
 
   useImperativeHandle(
     ref,
     () => ({
-      getImages: () => getSnapshot(),
-      removeUnreferencedImages: (currentMarkdown: string) =>
-        cleanupUnreferenced(currentMarkdown),
-      clearImages: () => clearAll(),
+      getSnapshot: () =>
+        crepeRef.current ? readDraft(crepeRef.current) : undefined,
     }),
-    [cleanupUnreferenced, clearAll, getSnapshot],
+    [],
   );
 
   useLayoutEffect(() => {
-    if (!editorRef.current || isLoadingRef.current) return;
+    const root = editorRef.current;
+    if (!root) return;
 
-    isLoadingRef.current = true;
+    let disposed = false;
+    let syncMarkdown: (() => void) | undefined;
+    const {
+      draftId,
+      initializeMarkdown,
+      setMarkdown,
+      addImage,
+      releaseUnusedImages,
+    } = useEditorStore.getState();
+    const isCurrentDraft = () => useEditorStore.getState().draftId === draftId;
 
     const initEditor = async () => {
       try {
         const handleImageUpload = async (file: File): Promise<string> => {
-          console.log(
-            "图片已添加:",
-            file.name,
-            `(${(file.size / 1024).toFixed(2)} KB)`,
-          );
-
-          return appendFile(file);
+          if (disposed || !isCurrentDraft()) throw new Error("编辑器已卸载");
+          return addImage(file);
         };
 
         const imageBlockConfig: ImageBlockFeatureConfig = {
@@ -112,19 +109,9 @@ export const MarkdownEditor = forwardRef<
           return nodes;
         };
 
-        // 默认示例也会同步到 store。切换语言时，只有内容仍等于上次注入的
-        // 默认示例才替换为新语言；用户修改过的草稿必须保留。
-        const shouldUseDefault =
-          !markdownRef.current ||
-          markdownRef.current === lastDefaultMarkdownRef.current;
-        const initialMarkdown = shouldUseDefault
-          ? defaultMarkdown
-          : markdownRef.current;
-        lastDefaultMarkdownRef.current = initialMarkdown;
-
         const crepe = new Crepe({
-          root: editorRef.current!,
-          defaultValue: initialMarkdown,
+          root,
+          defaultValue: initializeMarkdown(defaultMarkdown),
           featureConfigs: {
             [Crepe.Feature.ImageBlock]: imageBlockConfig,
           },
@@ -143,53 +130,51 @@ export const MarkdownEditor = forwardRef<
 
         await crepe.create();
 
-        const updateMarkdown = () => {
+        if (disposed || !isCurrentDraft()) return crepe;
+
+        const view = crepe.editor.ctx.get(editorViewCtx);
+        let syncedDoc = view.state.doc;
+        syncMarkdown = () => {
+          const { doc } = view.state;
+          if (doc === syncedDoc) return;
+
           try {
-            const currentMarkdown = crepe.getMarkdown();
-            if (currentMarkdown !== markdownRef.current) {
-              setMarkdown(currentMarkdown);
-              markdownRef.current = currentMarkdown;
-            }
-            cleanupUnreferenced(currentMarkdown);
+            const { markdown, imageUrls } = readDraft(crepe);
+            setMarkdown(markdown, imageUrls);
+            syncedDoc = doc;
           } catch (error) {
             console.error("获取 Markdown 内容失败:", error);
           }
         };
+        crepe.on((listener) =>
+          listener.updated(() => {
+            if (isCurrentDraft()) syncMarkdown?.();
+          }),
+        );
 
-        const syncInterval = setInterval(updateMarkdown, 2000);
-
-        crepeInstanceRef.current = crepe;
-        isLoadingRef.current = false;
-
-        console.log("Milkdown 编辑器初始化成功");
-
-        return () => {
-          clearInterval(syncInterval);
-        };
+        crepeRef.current = crepe;
+        return crepe;
       } catch (error) {
         console.error("编辑器初始化失败:", error);
-        isLoadingRef.current = false;
       }
     };
 
-    const cleanup = initEditor();
+    const editor = initEditor();
 
     return () => {
-      if (cleanup) cleanup.then((fn) => fn?.());
-
-      if (crepeInstanceRef.current && !isLoadingRef.current) {
-        try {
-          crepeInstanceRef.current.destroy();
-          crepeInstanceRef.current = null;
-          console.log("编辑器已销毁");
-        } catch (error) {
-          console.error("编辑器销毁失败:", error);
-        }
+      disposed = true;
+      crepeRef.current = null;
+      // 软导航时冲刷防抖中的输入。发布、重置或切换账号后，旧编辑器不能再写入新草稿。
+      if (isCurrentDraft()) {
+        syncMarkdown?.();
+        releaseUnusedImages();
       }
-
-      clearAll();
+      syncMarkdown = undefined;
+      editor
+        .then((crepe) => crepe?.destroy())
+        .catch((error) => console.error("编辑器销毁失败:", error));
     };
-  }, [appendFile, cleanupUnreferenced, clearAll, defaultMarkdown, setMarkdown]);
+  }, [defaultMarkdown]);
 
   return (
     <div className="rounded-lg border border-border bg-card shadow-sm overflow-visible">

@@ -39,7 +39,14 @@ export function isDraftOrHidden(page: { data?: unknown }): boolean {
 export function docPathname(slugs: string[]): string {
   const slugPath = slugs
     .filter(Boolean)
-    .map((s) => encodeURIComponent(s))
+    .map((s) => {
+      // Fumadocs 的 getSlugs 已调用 encodeURI，避免把 %20 再编码成 %2520。
+      try {
+        return encodeURIComponent(decodeURIComponent(s));
+      } catch {
+        return encodeURIComponent(s);
+      }
+    })
     .join("/");
   return slugPath ? `/docs/${slugPath}` : "/docs";
 }

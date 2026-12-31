@@ -53,7 +53,10 @@ describe("remarkReadingTime", () => {
 const script = resolve("scripts/generate-doc-updates.mts");
 
 function generate(cwd: string) {
-  execFileSync(process.execPath, [script], { cwd });
+  // Node 22.18 之前执行 .mts 需显式启用类型剥离。
+  execFileSync(process.execPath, ["--experimental-strip-types", script], {
+    cwd,
+  });
   return JSON.parse(
     readFileSync(join(cwd, "generated/doc-updates.json"), "utf8"),
   );

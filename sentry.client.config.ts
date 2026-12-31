@@ -11,6 +11,7 @@
  * 凭据被原样上报到 Sentry（合规 + 减少误用攻击面，issue #302 P1-2）。
  */
 import * as Sentry from "@sentry/nextjs";
+import { sanitizeTelemetry } from "@/lib/telemetry-privacy";
 
 const dsn = process.env.NEXT_PUBLIC_SENTRY_DSN;
 
@@ -22,16 +23,6 @@ Sentry.init({
   replaysOnErrorSampleRate: 0,
   // 线上开 false 省日志；排障时临时改 true
   debug: false,
-  beforeSend(event) {
-    if (event.request?.headers) {
-      const h = event.request.headers as Record<string, string>;
-      delete h.satoken;
-      delete h.Satoken;
-      delete h.cookie;
-      delete h.Cookie;
-      delete h.authorization;
-      delete h.Authorization;
-    }
-    return event;
-  },
+  beforeSend: sanitizeTelemetry,
+  beforeSendTransaction: sanitizeTelemetry,
 });

@@ -11,20 +11,20 @@
  *   - 每条 URL 都带 /<locale>/ 前缀（/zh、/en）
  *   - 每条 entry 用 alternates.languages 列出另一语言的 URL，让 Google
  *     正确识别 hreflang 关系（不会把 zh / en 当成两个独立页争 PageRank）
- *   - 同一篇文档在 zh / en sitemap 各占一条
+ *   - 每篇文档只收录实际发布的语言版本
  *
  * @see https://nextjs.org/docs/app/api-reference/file-conventions/sitemap
  */
 
 import type { MetadataRoute } from "next";
-import { source } from "@/lib/source";
+import { getPublishedDocLocales, source } from "@/lib/source";
 import { getWorkSummaries } from "@/lib/works-source";
 import leaderboard from "@/generated/site-leaderboard.json";
 import { SITE_URL } from "@/lib/site-url";
 import { routing, type Locale } from "@/i18n/routing";
 import { type PageData, type DateLike } from "@/app/types/doc";
 // 和 app/llms.txt/route.ts 共用，避免两边对 draft 过滤 / slug 编码各写一份
-import { docPathname, isDraftOrHidden } from "@/lib/doc-entry";
+import { docPathname } from "@/lib/doc-entry";
 
 type SourcePage = ReturnType<typeof source.getPages>[number];
 
@@ -108,8 +108,8 @@ export default function sitemap(): MetadataRoute.Sitemap {
   for (const locale of routing.locales) {
     const pages = source.getPages(locale);
     for (const page of pages) {
-      if (isDraftOrHidden(page)) continue;
       const entry = buildDocsEntry(page, locale);
+      if (!entry) continue;
       entries.push(entry);
       if (entry.lastModified instanceof Date) {
         if (!latestDocDate || entry.lastModified > latestDocDate) {
@@ -147,6 +147,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
 interface BuildLocaleEntryArgs {
   pathname: string;
   currentLocale: Locale;
+  locales?: readonly Locale[];
   changeFrequency: NonNullable<
     MetadataRoute.Sitemap[number]["changeFrequency"]
   >;
@@ -161,13 +162,14 @@ interface BuildLocaleEntryArgs {
 function buildLocaleEntry({
   pathname,
   currentLocale,
+  locales = routing.locales,
   changeFrequency,
   priority,
   lastModified,
 }: BuildLocaleEntryArgs): MetadataRoute.Sitemap[number] {
   const url = `${SITE_URL}/${currentLocale}${pathname}`;
   const languages: Record<string, string> = {};
-  for (const l of routing.locales) {
+  for (const l of locales) {
     languages[l === "en" ? "en-US" : "zh-CN"] = `${SITE_URL}/${l}${pathname}`;
   }
   return {
@@ -188,11 +190,14 @@ function buildLocaleEntry({
 function buildDocsEntry(
   page: SourcePage,
   locale: Locale,
-): MetadataRoute.Sitemap[number] {
+): MetadataRoute.Sitemap[number] | null {
+  const locales = getPublishedDocLocales(page.slugs);
+  if (!locales.includes(locale)) return null;
   const pathname = docPathname(page.slugs);
   const fmDate = extractDateFromPage(page);
   return buildLocaleEntry({
     pathname,
+    locales,
     currentLocale: locale,
     changeFrequency: "monthly",
     priority: 0.6,
