@@ -62,13 +62,20 @@ export async function POST(req: NextRequest) {
     const result = await backend(token);
     if ([401, 403].includes(result.status)) return sessionError(401);
     if (!result.ok) return sessionError(503);
-    const profile = (await result.json())?.data;
+    const payload = await result.json();
+    const profile = payload?.data;
     if (
-      !Number.isSafeInteger(profile?.id) ||
-      typeof profile.username !== "string" ||
-      profile.enabled === false
+      profile?.enabled === false ||
+      payload?.code === 401 ||
+      payload?.code === 403
     )
       return sessionError(401);
+    // 返回格式异常不能证明用户已经退出，旧版会话仍要能重试迁移。
+    if (
+      !Number.isSafeInteger(profile?.id) ||
+      typeof profile.username !== "string"
+    )
+      return sessionError(503);
     // 仅返回前端需要的 UserView 字段，绝不透传后端响应、令牌或 Set-Cookie。
     const { id, username, displayName, enabled, avatarUrl, email, githubId } =
       profile;

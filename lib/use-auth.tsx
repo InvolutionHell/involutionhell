@@ -91,11 +91,14 @@ export function observeBrowserSession(
 ) {
   let generation = 0;
   let stopped = false;
+  let pendingRetry: ReturnType<typeof setTimeout> | undefined;
   const loginError = () =>
     window.location.replace(`/${locale}/login?error=oauth_state`);
 
-  async function refresh(oauthToken?: string) {
+  async function refresh(oauthToken?: string, retry = true) {
+    clearTimeout(pendingRetry);
     const current = ++generation;
+    const initialMarker = getSessionMarker();
     let session: VerifiedSession | null;
     try {
       session = oauthToken
@@ -104,6 +107,23 @@ export function observeBrowserSession(
     } catch {
       if (stopped || current !== generation) return;
       // 服务暂时不可用时保留已有标记，禁止使用未验证身份。
+      if (
+        !oauthToken &&
+        retry &&
+        initialMarker &&
+        initialMarker === getSessionMarker()
+      ) {
+        // 只重试一次已知会话，不重复交换一次性登录回调。
+        pendingRetry = setTimeout(() => {
+          if (
+            !stopped &&
+            generation === current &&
+            getSessionMarker() === initialMarker
+          )
+            void refresh(undefined, false);
+        }, 1000);
+        return;
+      }
       publish(null);
       if (oauthToken) loginError();
       return;
@@ -181,6 +201,7 @@ export function observeBrowserSession(
   return {
     stop() {
       stopped = true;
+      clearTimeout(pendingRetry);
       window.removeEventListener("storage", onStorage);
       window.removeEventListener("pageshow", onPageShow);
     },

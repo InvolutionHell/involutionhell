@@ -36,6 +36,12 @@ afterEach(() => {
 });
 
 describe("浏览器会话桥", () => {
+  it("后端成功包残缺时不误删待迁移会话", async () => {
+    identity({ id: 42 });
+    const res = await POST(req({ action: "exchange", token }));
+    expect(res.status).toBe(503);
+    expect(res.headers.has("set-cookie")).toBe(false);
+  });
   it("后端验证通过才签发只供本站读取的 Cookie，显式选择响应字段", async () => {
     const fetcher = identity({ ...user, token });
     const res = await POST(req({ action: "exchange", token }));

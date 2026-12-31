@@ -55,11 +55,25 @@ const stopped: Array<() => void> = [];
 const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 afterEach(() => {
+  vi.useRealTimers();
   for (const stop of stopped.splice(0)) stop();
   vi.unstubAllGlobals();
 });
 
 describe("登录会话", () => {
+  it("短暂故障只重试当前会话一次，等待时不误报退出", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { storage, request, start, publish } = browser();
+    storage.setItem(SESSION_MARKER_KEY, first.marker);
+    request.mockResolvedValueOnce(new Response(null, { status: 503 }));
+    request.mockResolvedValueOnce(Response.json(first));
+    start();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(publish).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(publish).toHaveBeenLastCalledWith(first);
+    expect(request).toHaveBeenCalledTimes(2);
+  });
   it("严格模式重挂载只交换一次回调令牌，保留非凭据片段，清除旧助手设置", async () => {
     const { storage, request, win, start, publish } = browser();
     const nonce = armLoginNonce(win.sessionStorage as unknown as Storage);
