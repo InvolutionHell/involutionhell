@@ -362,6 +362,15 @@
     "heading": "贡献者"
   },
   "profile": {
+    "requestFailure": {
+      "label": "个人主页",
+      "title": "个人主页暂时加载失败",
+      "description": "请重试加载个人资料。如果仍然无法打开，请稍后再试。",
+      "reference": "错误编号 {digest}",
+      "retry": "重试",
+      "home": "返回首页",
+      "rank": "查看排行榜"
+    },
     "dossier": "User Dossier",
     "unregistered": {
       "note": "这位贡献者还没有入驻本站，以下数据来自代码仓库的贡献统计。",

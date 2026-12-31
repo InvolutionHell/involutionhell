@@ -362,6 +362,15 @@
     "heading": "Contributors"
   },
   "profile": {
+    "requestFailure": {
+      "label": "Profile · Temporary failure",
+      "title": "This profile could not be loaded",
+      "description": "Try again to load this profile. If the problem persists, come back in a few minutes.",
+      "reference": "Error reference {digest}",
+      "retry": "Try again",
+      "home": "Home",
+      "rank": "Leaderboard"
+    },
     "dossier": "User Dossier",
     "unregistered": {
       "note": "This contributor hasn't joined the site yet — the stats below come from the repository history.",
