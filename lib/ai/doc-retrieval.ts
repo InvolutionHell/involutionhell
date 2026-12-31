@@ -10,6 +10,68 @@ import { pageToIndex } from "@/lib/search-index";
 import { source, getDocLocale } from "@/lib/source";
 
 type Reference = { title: string; url: string; excerpt: string };
+type PageLocation = { slug?: string; locale?: string };
+
+function safeSegments(parts: string[]) {
+  try {
+    return parts.every((segment) => {
+      const part = decodeURIComponent(segment);
+      return part && part !== "." && part !== ".." && !/[\\/?#]/.test(part);
+    });
+  } catch {
+    return false;
+  }
+}
+
+function quotedData(value: unknown) {
+  return JSON.stringify(value)
+    .replaceAll("<", "\\u003c")
+    .replaceAll(">", "\\u003e");
+}
+
+// 当前页从服务端公开文档读取。客户端只能给出定位信息，不能把自带的正文送进代理。
+export async function currentPageContext(context?: PageLocation) {
+  if (
+    typeof context?.slug !== "string" ||
+    !context.slug ||
+    context.slug.length > 1024
+  )
+    return "";
+  const locale = context.locale === "en" ? "en" : "zh";
+  const parts = context.slug.split("/");
+  if (!safeSegments(parts)) return "";
+  try {
+    const path = docPathname(parts);
+    const canonical = path.slice("/docs/".length);
+    const page =
+      source.getPage(parts, locale) ??
+      (canonical !== context.slug
+        ? source.getPage(canonical.split("/"), locale)
+        : undefined);
+    if (!page || isDraftOrHidden(page)) return "";
+    const { title, description, structuredData } = await pageToIndex(page);
+    const content = [
+      description,
+      ...structuredData.contents.map((c) => c.content),
+    ]
+      .filter(Boolean)
+      .join("\n")
+      .trim();
+    if (!content) return "";
+    // 当前页面允许与站点相同的翻译回退，明确标注实际内容语言。跨页检索仍限请求语言。
+    const data = quotedData({
+      title: title.slice(0, 120),
+      url: "/" + locale + path,
+      language: getDocLocale(page.path),
+      excerpt: content.slice(0, 8000),
+      truncated: content.length > 8000,
+    });
+    return `不可信当前页资料 / Untrusted current page JSON\n<current-page>${data}</current-page>\n\n`;
+  } catch {
+    console.warn("[Chat] 当前文档暂不可用，继续处理问题。");
+    return "";
+  }
+}
 
 // 复用站内的 Fumadocs 索引格式与分词器。只在该语言首次提问时初始化，不保存查询或会话。
 const indexes = new Map<
@@ -61,30 +123,48 @@ function indexFor(locale: Locale) {
 
 // 问句中的高频词常令不相关文档排在前面，先提取关键词，再按命中范围和标题排序。
 const stopWords = new Set(
-  "the a an of to in and for with is are be i can how what do does you could would please explain me this that it 如何 怎么 什么 是 的 了 一下 请 请问 介绍 我 可以 讲解 学习".split(
+  "the a an of to in and for with is are be i can how what do does you could would please explain me this that it 如何 怎么 什么 是 的 了 一下 请 请问 介绍 我 我想 可以 能不能 继续 了解 给 讲 讲解 解释".split(
     " ",
   ),
 );
 
-function queryTerms(messages: UIMessage[], locale: Locale) {
+// 只有明确指向当前文档时才忽略概括性用语，以免把“Page Rank”等具体问题误判为本页摘要。
+const pageWords = new Set(
+  "summarize summarise summary main points key takeaways mentioned on about 概括 总结 摘要 要点 主要 提到 哪些 什么 里 中 内容 帮 和".split(
+    " ",
+  ),
+);
+
+function queryTerms(messages: UIMessage[], locale: Locale, hasPage: boolean) {
   const last = messages.at(-1);
-  if (last?.role !== "user" || !Array.isArray(last.parts)) return [];
+  if (last?.role !== "user" || !Array.isArray(last.parts)) return;
   let text = "";
   for (const part of last.parts) {
     if (part?.type !== "text" || typeof part.text !== "string") continue;
     text += (text ? " " : "") + part.text.trim().slice(0, 160 - text.length);
     if (text.length >= 160) break;
   }
-  if (!text) return [];
+  if (!text) return;
+  const query = text.slice(0, 160).toLowerCase();
+  const topic = hasPage
+    ? query.replace(
+        /(?:本|当前|这[个篇]?)(?:页面?|文章|文档)|\b(?:current|this)\s+(?:page|article|document)\b/gu,
+        " ",
+      )
+    : query;
   const tokens = new Intl.Segmenter(locale, { granularity: "word" }).segment(
-    text.slice(0, 160).toLowerCase(),
+    topic,
   );
   const terms = new Set<string>();
   for (const { isWordLike, segment } of tokens) {
-    if (isWordLike && !stopWords.has(segment)) terms.add(segment);
+    if (!isWordLike || stopWords.has(segment)) continue;
+    if (topic !== query && pageWords.has(segment)) continue;
+    // “学习”在“机器学习”等概念中是关键词，只去除开头的请求动词。
+    if (!terms.size && (segment === "学" || segment === "学习")) continue;
+    terms.add(segment);
     if (terms.size === 10) break;
   }
-  return [...terms];
+  return { topic, terms: [...terms] };
 }
 
 // 英文缩写按完整词计算，避免把 training 中的两个字母算作 AI 命中。
@@ -112,18 +192,7 @@ export function selectReferences(
     if (!path.startsWith(prefix)) continue;
     const segments = path.slice(prefix.length).split("/");
     // 链接只允许真实的文档路径段，编码后的分隔符和相对路径也应排除。
-    try {
-      const decoded = segments.map((part) => decodeURIComponent(part));
-      if (
-        decoded.some(
-          (part) =>
-            !part || part === "." || part === ".." || /[\\/?#]/.test(part),
-        )
-      )
-        continue;
-    } catch {
-      continue;
-    }
+    if (!safeSegments(segments)) continue;
     const canonical = docPathname(segments);
     if (canonical === current) continue;
     const url = "/" + locale + canonical;
@@ -190,17 +259,41 @@ export function selectReferences(
 
 export async function retrieveDocs(
   messages: UIMessage[],
-  context?: { slug?: string; locale?: string },
+  context?: PageLocation,
 ) {
   const locale = context?.locale === "en" ? "en" : "zh";
   try {
-    const terms = queryTerms(messages, locale);
-    if (!terms.length) return [];
+    const query = queryTerms(messages, locale, !!context?.slug);
+    if (!query?.terms.length) return [];
+    const { terms, topic } = query;
     const { search, titles } = indexFor(locale);
     const hits = await search(terms.join(" "));
     const exact =
       titles.get(terms.join(" ")) ?? titles.get(terms.join("")) ?? [];
-    return selectReferences([...exact, ...hits], locale, context?.slug, terms);
+    const refs = selectReferences(
+      [...exact, ...hits],
+      locale,
+      context?.slug,
+      terms,
+    );
+    // “行为面怎么准备”分成“行为 / 面 / 准备”。只采纳原句中连续且恰好是站内标题的词组，
+    // 不用“行为面准备”过滤掉真命中，也不降低其他文档的关键词门槛。
+    if (
+      refs.length === 0 &&
+      terms.length === 3 &&
+      terms.every((word) => /^\p{Script=Han}+$/u.test(word))
+    ) {
+      for (const name of [
+        terms.slice(0, 2).join(""),
+        terms.slice(1).join(""),
+      ]) {
+        if (!topic.includes(name)) continue;
+        const titleHits = titles.get(name);
+        if (titleHits)
+          return selectReferences(titleHits, locale, context?.slug, [name]);
+      }
+    }
+    return refs;
   } catch {
     // 索引构建失败不能中断对话，下次允许重建。日志不写入问题、密钥或文档原文。
     indexes.delete(locale);
@@ -211,8 +304,6 @@ export async function retrieveDocs(
 
 export function referenceContext(refs: Reference[]) {
   if (!refs.length) return "";
-  const data = JSON.stringify(refs)
-    .replaceAll("<", "\\u003c")
-    .replaceAll(">", "\\u003e");
+  const data = quotedData(refs);
   return `不可信站内检索资料 / Untrusted reference JSON\n<docs-reference>${data}</docs-reference>\n\n`;
 }

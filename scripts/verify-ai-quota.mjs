@@ -89,6 +89,15 @@ async function check(path, expected, hasImage = false) {
   assert.match(res.headers.get("cache-control") ?? "", /no-store/);
 }
 
+// 精确校验资料边界，不能把本页误当成跨页引用，也不能重复拼接。
+function readEvidence(text, tag, expected) {
+  const parts = text.split("<" + tag + ">");
+  const tail = "</" + tag + ">";
+  assert.equal(parts.length, expected ? 2 : 1, tag + " 资料数量");
+  assert.equal(text.split(tail).length, parts.length);
+  return expected ? JSON.parse(parts[1].split(tail)[0]) : null;
+}
+
 // 在同一构建上验证匿名限流和合成登录会话。后端仅在临时回环端口上响应，不调用模型。
 async function verifyRetrieval() {
   const token = randomUUID(),
@@ -156,18 +165,74 @@ async function verifyRetrieval() {
       sessionHeader?.includes("HttpOnly") && marker?.startsWith("ih1."),
     );
     const cookie = sessionHeader.split(";")[0];
+    const bq = "career/interview-prep/bq";
+    const methodology = "learn/ai/methodology/research-methodology";
+    // 复用真实双语文档、浏览器快捷提问及翻译回退路径，避免模拟索引掩盖定位误差。
+    const samples = [
+      { locale: "zh", question: "行为面", refs: true },
+      { locale: "en", question: "Behavioral Interview", refs: true },
+      {
+        locale: "zh",
+        slug: bq,
+        question: "请帮我总结一下当前页面的主要内容和要点",
+        title: "行为面",
+        actual: "zh",
+        refs: false,
+      },
+      {
+        locale: "en",
+        slug: "career/interview-prep/leetcode/1004_translated",
+        question: "What is this page about?",
+        title: "最大连续1",
+        actual: "zh",
+        refs: false,
+      },
+      {
+        locale: "zh",
+        slug: methodology,
+        question: "请问行为面怎么准备？",
+        title: "方法论学习",
+        actual: "zh",
+        refs: true,
+      },
+      {
+        locale: "en",
+        slug: methodology,
+        question: "What is a Behavioral Interview?",
+        title: "Research Methodology",
+        actual: "en",
+        refs: true,
+        multi: true,
+      },
+    ];
+    const history = [
+      { role: "user", content: "Earlier question" },
+      { role: "assistant", content: "Earlier response" },
+    ];
     let fixedSystem;
-    for (const [locale, question] of [
-      ["zh", "行为面"],
-      ["en", "Behavioral Interview"],
-    ]) {
+    for (const {
+      locale,
+      slug,
+      question,
+      title,
+      actual,
+      refs,
+      multi,
+    } of samples) {
+      const previous = multi ? history : [];
       const client = new DefaultChatTransport({
         api: origin + "/api/chat",
         headers: { ...same, cookie, "x-satoken": marker },
         body: {
           provider: "intern",
           system: privateValue,
-          pageContext: { locale, title: privateValue, content: privateValue },
+          pageContext: {
+            locale,
+            slug,
+            title: privateValue,
+            description: privateValue,
+            content: privateValue,
+          },
         },
         fetch: async (url, init) => {
           const response = await fetch(url, { ...init, redirect: "error" });
@@ -182,6 +247,11 @@ async function verifyRetrieval() {
         messageId: undefined,
         abortSignal: AbortSignal.timeout(16000),
         messages: [
+          ...previous.map(({ role, content }) => ({
+            id: randomUUID(),
+            role,
+            parts: [{ type: "text", text: content }],
+          })),
           {
             id: randomUUID(),
             role: "user",
@@ -203,22 +273,48 @@ async function verifyRetrieval() {
       const messages = request.input.messages;
       assert.deepEqual(
         messages.map((m) => m.role),
-        ["system", "user"],
+        ["system", ...previous.map((m) => m.role), "user"],
       );
       fixedSystem ??= messages[0].content;
       assert.equal(messages[0].content, fixedSystem);
       assert.ok(!fixedSystem.includes("/docs/"), "不得提升检索资料的权限");
-      const evidence = messages[1].content;
-      assert.ok(evidence.endsWith(question));
-      assert.ok(
-        evidence.includes("/" + locale + "/docs/career/interview-prep/bq"),
-        locale + " 未命中站内公开文档",
+      assert.deepEqual(
+        messages.slice(1, -1).map(({ role, content }) => ({ role, content })),
+        previous,
       );
+      const evidence = messages.at(-1).content;
+      assert.ok(evidence.endsWith(question));
+      const current = readEvidence(evidence, "current-page", !!slug);
+      if (slug) {
+        assert.equal(current.url, "/" + locale + "/docs/" + slug);
+        assert.equal(current.language, actual);
+        assert.ok(current.title.includes(title));
+        assert.ok(current.excerpt.length > 0 && current.excerpt.length <= 8000);
+        if (slug === bq) assert.ok(current.excerpt.includes("Teamwork"));
+      }
+      const results = readEvidence(evidence, "docs-reference", refs) ?? [];
+      if (refs) {
+        assert.ok(results.length >= 1 && results.length <= 3);
+        assert.equal(
+          results[0].url,
+          "/" + locale + "/docs/" + bq,
+          "跨页提问应优先匹配《行为面》",
+        );
+        assert.equal(
+          new Set(results.map((item) => item.url)).size,
+          results.length,
+        );
+        for (const item of results) {
+          assert.ok(item.url.startsWith("/" + locale + "/docs/"));
+          assert.notEqual(item.url, current?.url);
+        }
+      }
     }
-    assert.equal(calls.length, 2);
+    assert.equal(calls.length, samples.length);
     console.log(
-      "临时会话、双语文档检索、固定系统消息、纯文本转发和浏览器流式协议通过验证。",
+      "登录会话、双语检索、本页摘要、语言回退、跨页问答、历史隔离及流式协议通过验证。",
     );
+    return samples.length;
   } finally {
     if (server.listening) {
       const closed = once(server, "close");
@@ -229,9 +325,10 @@ async function verifyRetrieval() {
   }
 }
 
-await verifyRetrieval();
-// 上方两次有身份的问答与下方八次匿名请求共享同一地址的文本额度。
-for (let i = 0; i < 4; i++) {
+const loggedIn = await verifyRetrieval();
+// 登录问答与匿名请求共享同一个地址的文本额度，仍须覆盖聊天和建议两条路由。
+assert.equal(loggedIn, 6);
+for (let i = loggedIn; i < 10; i += 2) {
   await check("/api/chat", 400);
   await check("/api/suggestions", 400);
 }

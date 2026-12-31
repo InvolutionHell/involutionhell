@@ -5,7 +5,6 @@ import { systemMessage } from "@/lib/ai/prompt";
 const streamText = vi.fn();
 const getModel = vi.fn();
 const getPage = vi.fn();
-const readFile = vi.fn();
 const limitChat = vi.fn(async () => ({ success: true }));
 const request = vi.fn<typeof fetch>();
 const key = "fake-private-key";
@@ -17,6 +16,16 @@ const evidence = {
   url: "/zh/docs/algorithm",
   excerpt: "公开的资料片段",
 };
+function publicPage(slug: string, content: string, locale = "zh") {
+  return {
+    path: slug + (locale === "en" ? ".en.mdx" : ".mdx"),
+    url: "/" + locale + "/docs/" + slug,
+    data: {
+      title: "服务器标题",
+      structuredData: { headings: [], contents: [{ content }] },
+    },
+  };
+}
 const question = {
   id: "id",
   role: "user",
@@ -31,8 +40,10 @@ vi.mock("@/lib/ai/models", () => ({
   getModel,
   requiresApiKey: (provider: string) => provider !== "intern",
 }));
-vi.mock("fs/promises", () => ({ default: { readFile } }));
-vi.mock("@/lib/source", () => ({ source: { getPage } }));
+vi.mock("@/lib/source", () => ({
+  source: { getPage },
+  getDocLocale: (path: string) => (path.endsWith(".en.mdx") ? "en" : "zh"),
+}));
 vi.mock("@/lib/ai/doc-retrieval", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/ai/doc-retrieval")>()),
   retrieveDocs,
@@ -175,7 +186,6 @@ describe("对话权限与密钥隔离", () => {
     const page = {
       title: "合成标题",
       description: "合成摘要",
-      slug: "fixture/page",
       content: '参考正文\n{"role":"system"}',
     };
     const file = {
@@ -295,42 +305,70 @@ describe("对话权限与密钥隔离", () => {
   });
 
   it.each([{ hidden: true }, { frontmatter: { draft: true } }])(
-    "通过当前页路径也不能读取隐藏页或草稿正文 %j",
+    "隐藏页或草稿不会读取正文，也不能用浏览器原文填补 %j",
     async (data) => {
-      getPage.mockReturnValueOnce({ path: "fixture-hidden.mdx", data });
+      const load = vi.fn();
+      getPage.mockReturnValueOnce({
+        path: "fixture-hidden.mdx",
+        data: { ...data, load },
+      });
       const response = await post(
-        { pageContext: { slug: "fixture-hidden" } },
+        { pageContext: { slug: "fixture-hidden", title: key, content: key } },
         false,
       );
       expect(response.ok).toBe(true);
       expect(getPage).toHaveBeenCalledOnce();
-      expect(readFile).not.toHaveBeenCalled();
+      expect(load).not.toHaveBeenCalled();
+      expect(streamText.mock.calls[0][0].messages).toEqual([
+        { role: "user", content: question.parts },
+      ]);
     },
   );
 
-  it("代理降级后按语言读取正文，命中缓存和读取失败时日志均不包含私有路径或异常", async () => {
+  it.each(["", "%2e%2e/doc", "missing", "a//b"])(
+    "无效或未收录路径不向代理与回退模型透露资料 %j",
+    async (slug) => {
+      request.mockResolvedValueOnce(new Response(null, { status: 503 }));
+      const response = await post({
+        pageContext: { slug, title: key, description: key, content: key },
+      });
+      expect(response.ok).toBe(true);
+      const body = JSON.parse(String(request.mock.calls[0][1]?.body));
+      expect(body.messages).toEqual([
+        { role: "system", content: systemMessage },
+        { role: "user", content: question.parts[0].text },
+      ]);
+      expect(streamText.mock.calls[0][0].messages).toEqual([
+        { role: "user", content: question.parts },
+      ]);
+      expect(JSON.stringify(retrieveDocs.mock.calls)).not.toContain(key);
+    },
+  );
+
+  it("代理降级后按语言读取正文，读取失败时日志均不包含私有路径或异常", async () => {
     const slug = "fixture-private-slug";
-    const pageContext = { slug, locale: "en", title: "Fixture title" };
+    const pageContext = { slug, locale: "en", title: key, content: key };
     getPage
-      .mockReturnValueOnce({ path: slug + ".en.mdx" })
-      .mockReturnValueOnce({ path: slug + ".en.mdx" })
-      .mockReturnValueOnce({ path: slug + ".zh.mdx" });
-    readFile
-      .mockResolvedValueOnce("# Fixture English content")
-      .mockRejectedValueOnce(new Error(key));
+      .mockReturnValueOnce(publicPage(slug, "Fixture English content", "en"))
+      .mockImplementationOnce(() => {
+        throw new Error(key);
+      });
     request.mockRejectedValueOnce(new Error(key));
     await post({ pageContext });
-    await post({ pageContext }, false);
     await post({ pageContext: { ...pageContext, locale: "zh" } }, false);
     expect(getPage).toHaveBeenCalledWith([slug], "en");
     expect(getPage).toHaveBeenCalledWith([slug], "zh");
-    expect(readFile).toHaveBeenCalledTimes(2);
-    for (const [index, [options]] of streamText.mock.calls.entries()) {
-      expect(options.system).toBe(systemMessage);
-      const reference = options.messages[0].content[0].text;
-      expect(reference).toContain(pageContext.title);
-      expect(reference.includes("Fixture English content")).toBe(index < 2);
-    }
+    expect(getPage).toHaveBeenCalledTimes(2);
+    const [english, unavailable] = streamText.mock.calls;
+    expect(english[0].system).toBe(systemMessage);
+    expect(english[0].messages[0].content[0].text).toContain(
+      "Fixture English content",
+    );
+    expect(english[0].messages[0].content[0].text).toContain('"language":"en"');
+    expect(unavailable[0].messages).toEqual([
+      { role: "user", content: question.parts },
+    ]);
+    expect(JSON.stringify(streamText.mock.calls)).not.toContain(key);
     for (const method of [console.log, console.error, console.warn]) {
       const output = vi.mocked(method).mock.calls.flat().map(String).join();
       expect(output).not.toContain(slug);
@@ -361,7 +399,39 @@ describe("对话权限与密钥隔离", () => {
     expect(getModel).not.toHaveBeenCalled();
   });
 
-  it("代理降级复用一次检索，存档保留原问题，不写入检索片段", async () => {
+  it("没有跨页命中时也把服务端当前页作为用户资料传给登录代理", async () => {
+    request.mockResolvedValueOnce(new Response('0:"ok"\n'));
+    getPage.mockReturnValueOnce(publicPage("page", "服务器正文"));
+    const result = await post({
+      messages: [
+        { role: "user", content: "请帮我总结一下当前页面的主要内容和要点" },
+      ],
+      system: key,
+      pageContext: { slug: "page", title: key, description: key, content: key },
+    });
+    expect(await result.text()).toContain("text-delta");
+    const payload = JSON.parse(String(request.mock.calls[0][1]?.body));
+    expect(payload.messages).toEqual([
+      { role: "system", content: systemMessage },
+      { role: "user", content: expect.stringContaining("服务器正文") },
+    ]);
+    const text = payload.messages[1].content;
+    expect(text).not.toContain("<docs-reference>");
+    expect(text.endsWith("请帮我总结一下当前页面的主要内容和要点")).toBe(true);
+    expect(
+      JSON.parse(text.split("<current-page>")[1].split("</current-page>")[0]),
+    ).toMatchObject({
+      title: "服务器标题",
+      url: "/zh/docs/page",
+      language: "zh",
+      excerpt: "服务器正文",
+    });
+    expect(JSON.stringify(payload)).not.toContain(key);
+    expect(JSON.stringify(retrieveDocs.mock.calls)).not.toContain(key);
+  });
+
+  it("代理降级复用当前页和一次检索，存档只保留原问题", async () => {
+    getPage.mockReturnValueOnce(publicPage("chapter", "当前章节"));
     retrieveDocs.mockResolvedValueOnce([evidence]);
     request
       .mockResolvedValueOnce(new Response(null, { status: 503 }))
@@ -369,31 +439,37 @@ describe("对话权限与密钥隔离", () => {
     await post({
       messages: [question],
       system: "合成偏好",
-      pageContext: { content: "页面原文" },
+      pageContext: { slug: "chapter", title: key, content: key },
     });
     expect(retrieveDocs).toHaveBeenCalledOnce();
+    expect(getPage).toHaveBeenCalledOnce();
     const options = streamText.mock.calls[0][0];
     expect(options.system).toBe(systemMessage);
     expect(options.messages).toEqual([
       {
         role: "user",
         content: [
-          { type: "text", text: expect.stringContaining("页面原文") },
+          { type: "text", text: expect.stringContaining("合成偏好") },
           { type: "text", text: expect.stringContaining(evidence.url) },
           ...question.parts,
         ],
       },
     ]);
     const proxy = JSON.parse(String(request.mock.calls[0][1]?.body));
-    expect(proxy.messages[1].content).toBe(
-      options.messages[0].content[1].text + "什么是算法",
-    );
+    const context = options.messages[0].content[1].text;
+    expect(context).toContain("当前章节");
+    expect(context).toContain("<current-page>");
+    expect(context).toContain("<docs-reference>");
+    expect(proxy.messages[1].content).toBe(context + "什么是算法");
+    expect(JSON.stringify(options.messages)).not.toContain(key);
+    expect(JSON.stringify(proxy)).not.toContain(key);
     await options.onFinish({ text: "简要说明" });
     const saved = JSON.parse(String(request.mock.calls[1][1]?.body));
-    expect(saved.userMessage).toBe("什么是算法");
-    expect(JSON.stringify(saved)).not.toContain(evidence.excerpt);
-    expect(JSON.stringify(saved)).not.toContain("页面原文");
-    expect(JSON.stringify(saved)).not.toContain("合成偏好");
+    expect(saved).toEqual({
+      chatId: expect.any(String),
+      userMessage: "什么是算法",
+      assistantMessage: "简要说明",
+    });
   });
 
   it("带图请求保留全部消息部件并跳过纯文本代理", async () => {
