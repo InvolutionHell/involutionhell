@@ -222,6 +222,7 @@
       "invalidFilename": "The filename may contain only letters, numbers, hyphens, or underscores, and must start with a letter or number. Spaces and special characters have been cleaned automatically.",
       "editorNotReady": "The editor is not ready, so images cannot be uploaded.",
       "missingImage": "A local image is no longer available. Reinsert it before publishing.",
+      "sessionChanged": "Your sign-in session changed. Save a copy of the draft and confirm your account before publishing.",
       "loginRequired": "Please sign in before publishing.",
       "publishFailedHttp": "Publishing failed (HTTP {status}).",
       "publishFailedRetry": "Publishing failed. Please try again.",

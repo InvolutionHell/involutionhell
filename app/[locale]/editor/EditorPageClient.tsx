@@ -11,7 +11,7 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import type { UserView } from "@/lib/use-auth";
+import { useAuth, type UserView } from "@/lib/use-auth";
 import type { PostRequest, ApiResponse, PostView } from "@/app/types/post";
 import {
   FILENAME_PATTERN,
@@ -39,6 +39,7 @@ function titleToSlug(title: string): string {
 
 export function EditorPageClient({ user }: EditorPageClientProps) {
   const router = useRouter();
+  const { matchesSession } = useAuth();
   const t = useTranslations("editor");
   const [isPublishing, setIsPublishing] = useState(false);
   const editorRef = useRef<MarkdownEditorHandle | null>(null);
@@ -144,6 +145,9 @@ export function EditorPageClient({ user }: EditorPageClientProps) {
       if (!snapshot) throw new Error(t("errors.editorNotReady"));
       const token = localStorage.getItem("satoken");
       if (!token) throw new Error(t("errors.loginRequired"));
+      if (!matchesSession(user.id, token)) {
+        throw new Error(t("errors.sessionChanged"));
+      }
       const stillPublishing = () =>
         editorRef.current &&
         isCurrentDraft() &&

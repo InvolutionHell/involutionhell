@@ -222,6 +222,7 @@
       "invalidFilename": "文件名仅支持字母、数字、连字符或下划线，并需以字母或数字开头（已自动清洗空格和特殊符号）。",
       "editorNotReady": "编辑器尚未就绪，无法上传图片",
       "missingImage": "有本地图片已失效，请重新插入图片后再发布",
+      "sessionChanged": "登录账号或会话已更改。请先备份草稿，确认账号后再发布。",
       "loginRequired": "请先登录后再发布",
       "publishFailedHttp": "发布失败（HTTP {status}）",
       "publishFailedRetry": "发布失败，请重试",

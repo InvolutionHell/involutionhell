@@ -23,12 +23,14 @@ type AuthStatus = "loading" | "authenticated" | "unauthenticated";
 interface AuthContextValue {
   user: UserView | null;
   status: AuthStatus;
+  matchesSession: (userId: number, token: string) => boolean;
   logout: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue>({
   user: null,
   status: "loading",
+  matchesSession: () => false,
   logout: async () => {},
 });
 
@@ -113,7 +115,14 @@ async function fetchCurrentUser(token: string): Promise<UserView | null> {
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<UserView | null>(null);
+  // 只认可同一次 /auth/me 验证的用户和令牌，其他标签页可能更新本地登录状态。
+  const [session, setSession] = useState<{
+    user: UserView;
+    token: string;
+  } | null>(null);
+  const user = session?.user ?? null;
+  const matchesSession = (userId: number, token: string) =>
+    session?.user.id === userId && session.token === token;
   const [status, setStatus] = useState<AuthStatus>("loading");
   const locale = useLocale();
 
@@ -153,13 +162,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const token = urlToken ?? getStoredToken();
     if (!token) {
       // 异步设置，避免在 effect 中同步调用 setState 触发级联渲染
-      Promise.resolve().then(() => setStatus("unauthenticated"));
+      Promise.resolve().then(() => {
+        setSession(null);
+        setStatus("unauthenticated");
+      });
       return;
     }
 
     fetchCurrentUser(token).then((u) => {
       if (u) {
-        setUser(u);
+        setSession({ user: u, token });
         setStatus("authenticated");
         // 已登录用户每次刷新也重写 cookie，覆盖掉可能过期 / 丢失的副本
         syncTokenCookie(token);
@@ -170,6 +182,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // token 无效或已过期，localStorage + cookie 都清
         localStorage.removeItem("satoken");
         syncTokenCookie(null);
+        setSession(null);
         setStatus("unauthenticated");
       }
     });
@@ -191,12 +204,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       localStorage.removeItem("satoken");
     }
     syncTokenCookie(null);
-    setUser(null);
+    setSession(null);
     setStatus("unauthenticated");
   };
 
   return (
-    <AuthContext.Provider value={{ user, status, logout }}>
+    <AuthContext.Provider value={{ user, status, matchesSession, logout }}>
       {children}
     </AuthContext.Provider>
   );

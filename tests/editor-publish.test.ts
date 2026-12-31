@@ -30,6 +30,11 @@ vi.mock("@/lib/editor-store", async (importOriginal) => {
   };
 });
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+vi.mock("@/lib/use-auth", () => ({
+  useAuth: () => ({
+    matchesSession: (id: number, token: string) => id === 1 && token === "test",
+  }),
+}));
 vi.mock("next/link", () => ({ default: () => null }));
 vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
 vi.mock("@/app/components/EditorMetadataForm", () => ({
@@ -178,6 +183,25 @@ it("上传失败仍可重试，保留图片和草稿", async () => {
   expect(useEditorStore.getState().images.get(url)).toBe(file);
   expect(useEditorStore.getState().markdown).toBe(markdown);
   expect(push).not.toHaveBeenCalled();
+});
+
+it("其他标签页在发布前切换账号时，保留草稿且不上传图片或正文", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const file = new File(["image"], "test.png", { type: "image/png" });
+  const url = useEditorStore.getState().addImage(file);
+  const markdown = `![](${url})`;
+  useEditorStore.getState().setMarkdown(markdown, new Set([url]));
+  editor.getSnapshot.mockReturnValue({ markdown, imageUrls: new Set([url]) });
+  vi.stubGlobal("localStorage", { getItem: () => "different-session" });
+  await publish();
+  expect(request).not.toHaveBeenCalled();
+  expect(push).not.toHaveBeenCalled();
+  expect(console.error).toHaveBeenCalledWith(
+    "发布失败:",
+    new Error("errors.sessionChanged"),
+  );
+  expect(useEditorStore.getState().markdown).toBe(markdown);
+  expect(useEditorStore.getState().images.get(url)).toBe(file);
 });
 
 it("上传中切换账号，不会用新账号提交旧文章", async () => {
