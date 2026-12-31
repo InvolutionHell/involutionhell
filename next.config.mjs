@@ -362,6 +362,9 @@ const config = {
     ];
   },
   async headers() {
+    // 版本只取构建时的完整 Git 提交号，不将分支名或任意环境变量写入响应。
+    const revision =
+      process.env.IH_BUILD_SHA || process.env.VERCEL_GIT_COMMIT_SHA;
     const reportOnlyCsp = [
       "default-src 'self'",
       "base-uri 'self'",
@@ -401,6 +404,9 @@ const config = {
         // 同名响应头以后匹配的规则为准，SSO 的 DENY 必须排在全站规则之后。
         source: "/:path*",
         headers: [
+          ...(revision && /^[0-9a-f]{40}$/i.test(revision)
+            ? [{ key: "X-IH-Revision", value: revision.toLowerCase() }]
+            : []),
           { key: "X-Frame-Options", value: "SAMEORIGIN" },
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
