@@ -9,21 +9,14 @@
  *   - 非 docs 的 dot-path（静态资源）和 backend rewrite 路径仍被排除
  */
 import { describe, expect, test } from "vitest";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { config } from "@/proxy";
 import { isPoisonedDocsPath } from "@/lib/poisoned-docs-path";
 
-const ROOT = join(__dirname, "..");
-
-/**
- * 从 proxy.ts 源码提取 matcher 字符串并按 Next 的锚定语义编译。
- * 源码文本里的 `\\` 在 JS 字符串字面量里是 `\`，先还原再建 RegExp。
- */
+// 从实际运行配置读取页面匹配器，业务接口只做会话核对，不应进入语言分支。
 function matcherRegex(): RegExp {
-  const content = readFileSync(join(ROOT, "proxy.ts"), "utf-8");
-  const m = content.match(/matcher:\s*["'`]([^"'`]+)["'`]/);
-  if (!m) throw new Error("无法定位 proxy.ts 的 matcher 字段");
-  return new RegExp(`^${m[1].replace(/\\\\/g, "\\")}$`);
+  const matcher = config.matcher.find((pattern) => pattern.startsWith("/((?!"));
+  if (!matcher) throw new Error("缺少页面语言匹配器");
+  return new RegExp(`^${matcher}$`);
 }
 
 describe("isPoisonedDocsPath", () => {

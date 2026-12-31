@@ -480,7 +480,6 @@ export default async function UserProfilePage({ params }: Param) {
     <>
       <script
         type="application/ld+json"
-        // eslint-disable-next-line react/no-danger
         dangerouslySetInnerHTML={{ __html: safeJsonLdString(personJsonLd) }}
       />
       <Header />
@@ -498,7 +497,7 @@ export default async function UserProfilePage({ params }: Param) {
               </div>
               <div className="flex items-center gap-3">
                 {/* 编辑入口：只有本人登录状态下才显示；访问者判定由 EditProfileForm 内部做，
-                    这里不做服务端鉴权，因为 satoken 存 localStorage，SSR 拿不到用户 */}
+                    当前用户由客户端会话接口确认。 */}
                 <EditLinkIfOwner
                   ownerGithubId={user.githubId ?? null}
                   ownerUsername={user.username}
@@ -531,9 +530,9 @@ export default async function UserProfilePage({ params }: Param) {
             </div>
           </header>
 
-          <div className="grid grid-cols-12 gap-8">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
             {/* 左大块：Identity */}
-            <section className="col-span-12 lg:col-span-5 border border-[var(--foreground)] p-8 lg:p-10 flex flex-col gap-6 self-start">
+            <section className="min-w-0 lg:col-span-5 [overflow-wrap:anywhere] border border-[var(--foreground)] p-8 lg:p-10 flex flex-col gap-6 self-start">
               <span className="font-mono text-[10px] uppercase tracking-widest text-neutral-500">
                 {t("sec.profile")}
               </span>
@@ -619,7 +618,7 @@ export default async function UserProfilePage({ params }: Param) {
                   让它通过父 grid 默认 align-items:stretch 自动撑到与左侧 identity 卡同高。
                   之所以不混在内部 grid 里：嵌套 grid 的 row 高度由内容决定，
                   `h-full` 传不下去，会出现高度循环问题。 */}
-            <div className="col-span-12 lg:col-span-7">
+            <div className="min-w-0 lg:col-span-7">
               {projects.length === 0 && papers.length === 0 ? (
                 <SharesOnProfile
                   ownerGithubId={user.githubId ?? null}

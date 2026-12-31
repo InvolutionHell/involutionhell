@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { HotDocsTab } from "./HotDocsTab";
 
 type Tab = "contributors" | "hot";
@@ -43,6 +44,7 @@ export function RankTabs({
   initialTab,
   initialWindow,
 }: RankTabsProps) {
+  const t = useTranslations("rank");
   const router = useRouter();
   const searchParams = useSearchParams();
   // 校验 query 值是否在白名单里，非法值（例如 ?tab=foo、?window=1d）回退到 initial*
@@ -70,14 +72,15 @@ export function RankTabs({
       <div className="flex gap-0 mb-10 border-b-4 border-[var(--foreground)]">
         {(
           [
-            { value: "contributors", label: "Contributors" },
-            { value: "hot", label: "Hot Docs" },
+            { value: "contributors", label: t("contributors") },
+            { value: "hot", label: t("hot") },
           ] as { value: Tab; label: string }[]
         ).map((tab) => (
           <button
             key={tab.value}
+            aria-pressed={activeTab === tab.value}
             onClick={() => switchTab(tab.value)}
-            className={`px-6 py-3 font-mono text-sm uppercase tracking-widest transition-colors border-t border-l border-r border-[var(--foreground)] -mb-1 ${
+            className={`px-3 sm:px-6 py-3 font-mono text-sm uppercase tracking-widest transition-colors border-t border-l border-r border-[var(--foreground)] -mb-1 ${
               activeTab === tab.value
                 ? "bg-[var(--foreground)] text-[var(--background)]"
                 : "bg-[var(--background)] text-[var(--foreground)] hover:bg-[var(--foreground)]/10"
@@ -90,7 +93,7 @@ export function RankTabs({
 
       {/* Tab 内容 */}
       {activeTab === "contributors" && <div>{children}</div>}
-      {activeTab === "hot" && <HotDocsTab initialWindow={activeWindow} />}
+      {activeTab === "hot" && <HotDocsTab windowParam={activeWindow} />}
     </div>
   );
 }

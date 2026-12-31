@@ -5,6 +5,7 @@ import { Footer } from "@/app/components/Footer";
 import PostContent from "@/app/components/PostContent";
 import { PostDetailOwnerActions } from "./PostDetailOwnerActions";
 import type { PostView } from "@/app/types/post";
+import { normalizeDocsPullRequestUrl } from "@/lib/github";
 import { Badge } from "@/components/ui/badge";
 
 // noindex：posts 是 UGC 直发，不走 SEO 收录，双重保险（metadata + robots.ts）
@@ -70,7 +71,7 @@ export default async function PostDetailPage({ params }: PageProps) {
               Community · Posts
             </div>
             <div className="flex items-start justify-between gap-4 flex-wrap">
-              <h1 className="font-serif text-4xl md:text-5xl font-black uppercase tracking-tight text-[var(--foreground)] flex-1 min-w-0">
+              <h1 className="font-serif text-4xl md:text-5xl font-black uppercase tracking-tight text-[var(--foreground)] flex-1 basis-48 min-w-0 break-words">
                 {post.title}
               </h1>
 
@@ -79,7 +80,7 @@ export default async function PostDetailPage({ params }: PageProps) {
                 postId={post.id}
                 postSlug={post.slug}
                 authorUsername={post.authorUsername}
-                promotedAt={post.promotedAt}
+                promotedPrUrl={normalizeDocsPullRequestUrl(post.promotedPrUrl)}
                 title={post.title}
                 description={post.description}
                 tags={post.tags}

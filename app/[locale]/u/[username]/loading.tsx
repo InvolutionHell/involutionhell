@@ -2,13 +2,13 @@ import { PageSkeleton } from "@/app/components/PageSkeleton";
 
 export default function ProfileLoading() {
   return (
-    <PageSkeleton className="max-w-7xl lg:px-8">
+    <PageSkeleton target="profile" className="max-w-7xl lg:px-8">
       <div className="border-t-4 border-foreground/30 pt-6 mb-12">
         <div className="h-4 w-40 bg-muted" />
         <div className="mt-2 h-10 md:h-12 w-1/3 bg-muted" />
       </div>
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-        <div className="lg:col-span-5 border border-foreground/30 p-8 lg:p-10 flex flex-col gap-6">
+        <div className="min-w-0 lg:col-span-5 self-start border border-foreground/30 p-8 lg:p-10 flex flex-col gap-6">
           <div className="h-4 w-24 bg-muted" />
           <div className="size-24 bg-muted" />
           <div>
@@ -24,7 +24,7 @@ export default function ProfileLoading() {
             ))}
           </ul>
         </div>
-        <div className="lg:col-span-7 border border-foreground/30 p-6 lg:p-8 space-y-4">
+        <div className="min-w-0 lg:col-span-7 border border-foreground/30 p-6 lg:p-8 space-y-4">
           <div className="h-8 w-1/3 bg-muted" />
           <div className="h-14 bg-muted" />
           <div className="h-14 bg-muted" />

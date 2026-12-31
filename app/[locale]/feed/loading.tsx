@@ -2,7 +2,7 @@ import { PageSkeleton } from "@/app/components/PageSkeleton";
 
 export default function FeedLoading() {
   return (
-    <PageSkeleton className="max-w-6xl lg:px-8">
+    <PageSkeleton target="feed" className="max-w-6xl lg:px-8">
       <div className="border-t-4 border-foreground/30 pt-6 mb-10">
         <div className="h-4 w-32 bg-muted" />
         <div className="mt-2 flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">

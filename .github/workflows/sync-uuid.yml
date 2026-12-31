@@ -26,6 +26,7 @@ on:
       - "content/docs/**"
       - "scripts/uuid.mjs"
       - "scripts/backfill-contributors.mjs"
+      - "scripts/lib/contributor-frontmatter.mjs"
       - "package.json"
       - "pnpm-lock.yaml"
       - ".github/workflows/sync-uuid.yml"

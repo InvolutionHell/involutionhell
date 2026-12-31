@@ -32,6 +32,11 @@ export function convertSlugToPinyin(text: string): string {
 /** leetcode 目录相对 content/docs 的路径（= 对外 URL 里 /docs 之后的固定段）。*/
 export const LEETCODE_DIR_SLUG = "career/interview-prep/leetcode";
 
+function leetcodeStem(filename: string): string | null {
+  if (!/\.(md|mdx)$/i.test(filename)) return null;
+  return filename.replace(/\.(md|mdx)$/i, "").replace(/\.(en|zh)$/i, "");
+}
+
 /**
  * 从 leetcode 目录的文件名列表构建「题号 → 英文 ASCII slug」映射。
  *
@@ -44,8 +49,8 @@ export function buildLeetcodeAsciiSlugByNumber(
 ): Map<string, string> {
   const map = new Map<string, string>();
   for (const f of filenames) {
-    if (!/\.(md|mdx)$/i.test(f)) continue;
-    const stem = f.replace(/\.(md|mdx)$/i, "").replace(/\.(en|zh)$/i, "");
+    const stem = leetcodeStem(f);
+    if (stem === null) continue;
     if (/[^ -~]/.test(stem)) continue; // 含非 ASCII（中文）= 不是 canonical 来源
     if (/_translated$/i.test(stem)) continue; // 英文名也带 _translated 的极少数
     const num = stem.match(/(\d+)/); // 题号（取第一段数字，兼容 1234- / sword-offer-ii-021）
@@ -70,4 +75,27 @@ export function leetcodeCanonicalUrl(
   const ascii = num ? asciiByNumber.get(num[1]) : undefined;
   if (ascii) return `/en/docs/${LEETCODE_DIR_SLUG}/${ascii}`;
   return `/zh/docs/${LEETCODE_DIR_SLUG}/${convertSlugToPinyin(stem)}`;
+}
+
+export function buildLeetcodeSlugMap(filenames: string[]) {
+  const asciiByNumber = buildLeetcodeAsciiSlugByNumber(filenames);
+
+  // byName：当前中文命名文件的精确映射（覆盖无英文兄弟、只能走 zh 拼音页的情况）。
+  const byName: Record<string, string> = {};
+  for (const file of filenames) {
+    const stem = leetcodeStem(file);
+    // 只给中文命名文件建映射：英文命名文件本身就是 canonical 目标，不必重定向自己；
+    // 纯 ASCII 的 _translated（如 219_translated）真实 slug == stem，旧 URL 直达即可。
+    if (stem === null || !/[^ -~]/.test(stem)) continue;
+    byName[stem] = leetcodeCanonicalUrl(stem, asciiByNumber);
+  }
+
+  // byNumber：题号 → 英文页。兜住「中文文件已改名成英文、原中文 URL 在 GSC 里还活着」
+  // 的情况（如 46.全排列 → 文件已是 46-permutations，byName 里没有，但题号 46 能命中）。
+  const byNumber: Record<string, string> = {};
+  for (const [num, ascii] of asciiByNumber) {
+    byNumber[num] = `/en/docs/${LEETCODE_DIR_SLUG}/${ascii}`;
+  }
+
+  return { byName, byNumber };
 }

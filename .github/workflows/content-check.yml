@@ -2,7 +2,6 @@ name: Content Check
 
 permissions:
   contents: read
-  actions: write
 
 on:
   pull_request:
@@ -30,18 +29,18 @@ jobs:
       NEXT_TELEMETRY_DISABLED: "1"
       CI: "true"
     steps:
-      - uses: actions/checkout@v4
-
-      # Enable corepack to ensure the exact pnpm version from package.json is used
-      - name: Enable Corepack
-        run: corepack enable
-
-      - uses: pnpm/action-setup@v4
-
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: 22
-          cache: "pnpm"
+          fetch-depth: 2
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+
+      - name: 启用项目指定的 pnpm
+        run: corepack enable
 
       # Verify pnpm version matches package.json packageManager field
       - name: Check pnpm version

@@ -2,9 +2,9 @@ import { PageSkeleton } from "@/app/components/PageSkeleton";
 
 export default function RankLoading() {
   return (
-    <PageSkeleton className="max-w-4xl">
+    <PageSkeleton target="rank" className="max-w-4xl">
       <div className="mb-12 border-b-4 border-foreground/30 pb-4">
-        <div className="h-12 md:h-18 w-2/3 bg-muted" />
+        <div className="h-9 sm:h-12 md:h-18 w-2/3 bg-muted" />
         <div className="mt-4 h-5 w-1/2 bg-muted" />
       </div>
       <div className="mb-10 border-b-4 border-foreground/30">

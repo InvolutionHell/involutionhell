@@ -18,6 +18,8 @@
 import { describe, expect, test } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { NextRequest } from "next/server";
+import { config, proxy } from "@/proxy";
 
 const ROOT = join(__dirname, "..");
 
@@ -51,13 +53,9 @@ function extractRewriteSources(): string[] {
  * 返回 ['api', 'trpc', 'auth', 'oauth', ...]
  */
 function extractMatcherExclusions(): string[] {
-  const content = readFileSync(join(ROOT, "proxy.ts"), "utf-8");
-  // 找 matcher: "..." 字符串
-  const matcherMatch = content.match(/matcher:\s*["'`]([^"'`]+)["'`]/);
-  if (!matcherMatch) {
-    throw new Error("无法定位 proxy.ts 的 matcher 字段");
-  }
-  const matcher = matcherMatch[1];
+  // 业务路由走会话核对分支，原来的语言匹配器仍须排除全部后端路径。
+  const matcher = config.matcher.find((pattern) => pattern.startsWith("/((?!"));
+  if (!matcher) throw new Error("缺少页面语言匹配器");
   // 提取 (?!...) 里的内容
   const lookaheadMatch = matcher.match(/\(\?!([^)]+)\)/);
   if (!lookaheadMatch) {
@@ -95,6 +93,10 @@ describe("proxy.ts matcher 必须排除所有 backend rewrite 路径", () => {
       const seg = firstSegment(source);
       // 跳过参数段（如 :path* 不会作为 path 第一段，但兜底）
       if (!seg || seg.startsWith(":")) return;
+      const path = source.replace(/:[^/]+/g, "example");
+      const response = proxy(new NextRequest("https://example.org" + path));
+      expect(response.headers.get("location")).toBeNull();
+      expect(response.headers.get("x-middleware-next")).toBe("1");
       expect(
         exclusions,
         `加了新 rewrite 不带 /api/ 前缀的话，必须同步更新 proxy.ts 的 matcher 排除组。

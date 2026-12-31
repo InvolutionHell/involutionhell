@@ -1,5 +1,6 @@
 "use client";
 
+import { getSessionMarker } from "@/lib/browser-session";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/lib/use-auth";
@@ -42,11 +43,10 @@ export function PostsLinkOnProfile({
     let aborted = false;
     (async () => {
       try {
-        const token = localStorage.getItem("satoken") ?? "";
+        const marker = getSessionMarker();
         const res = await fetch("/api/posts/mine", {
           cache: "no-store",
-          // rewrite 透传：后端读 satoken，不是 x-satoken
-          headers: token ? { satoken: token } : {},
+          headers: marker ? { satoken: marker } : {},
         });
         if (!res.ok) return;
         const body = (await res.json()) as ApiResponse<PostSummaryView[]>;

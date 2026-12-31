@@ -9,7 +9,10 @@
  */
 
 import type { Metadata } from "next";
-import { getTranslations } from "next-intl/server";
+import { getTranslations, setRequestLocale } from "next-intl/server";
+import { hasLocale } from "next-intl";
+import { notFound } from "next/navigation";
+import { routing } from "@/i18n/routing";
 import { Header } from "@/app/components/Header";
 import { Footer } from "@/app/components/Footer";
 import { Suspense } from "react";
@@ -20,27 +23,37 @@ import { PostCard } from "@/app/[locale]/feed/components/PostCard";
 import type { SharedLinkView, CategorySlug } from "@/app/[locale]/feed/types";
 import type { ApiResponse } from "@/app/[locale]/feed/types";
 import type { PostSummaryView } from "@/app/types/post";
-import Link from "next/link";
+import { Link } from "@/i18n/navigation";
 import { ensureSeoDescription } from "@/lib/seo-description";
 
 export const revalidate = 120;
 
-export const metadata: Metadata = {
-  title: "社区分享墙 · Involution Hell",
-  description: ensureSeoDescription({
-    description: "群友精选好文，随手转发，沉淀有价值的信息流。",
-    title: "社区分享墙",
-    sectionPath: ["feed"],
-    locale: "zh",
-  }),
-};
+export async function generateMetadata({
+  params,
+}: Pick<FeedPageProps, "params">): Promise<Metadata> {
+  const { locale } = await params;
+  if (!hasLocale(routing.locales, locale)) notFound();
+  setRequestLocale(locale);
+  const t = await getTranslations({ locale, namespace: "feed" });
+  const title = t("title");
+  return {
+    title,
+    description: ensureSeoDescription({
+      description: t("subtitle"),
+      title,
+      sectionPath: ["feed"],
+      locale,
+    }),
+    alternates: { canonical: `/${locale}/feed` },
+  };
+}
 
 // 三次退避策略（镜像原 fetchLinks，防 Cloudflare 误判 bot 导致 SSR 崩溃）
-async function fetchLinks(category?: string): Promise<SharedLinkView[]> {
+async function fetchLinks(category?: string): Promise<SharedLinkView[] | null> {
   const backendUrl = process.env.BACKEND_URL;
   if (!backendUrl) {
     console.error("[feed/page] BACKEND_URL is not configured");
-    return [];
+    return null;
   }
 
   const params = new URLSearchParams({ limit: "50", offset: "0" });
@@ -72,7 +85,7 @@ async function fetchLinks(category?: string): Promise<SharedLinkView[]> {
         attempt: i,
         error: String(err),
       });
-      if (i === attempts.length - 1) return [];
+      if (i === attempts.length - 1) return null;
       await sleep(i === 0 ? 300 : 800);
       continue;
     }
@@ -80,14 +93,14 @@ async function fetchLinks(category?: string): Promise<SharedLinkView[]> {
     if (res.ok) {
       try {
         const json = (await res.json()) as ApiResponse<SharedLinkView[]>;
-        return json.success && json.data ? json.data : [];
+        return json.success && Array.isArray(json.data) ? json.data : null;
       } catch (err) {
         console.warn("[feed/page] non-JSON 2xx response", {
           attempt: i,
           cfRay: res.headers.get("cf-ray"),
           error: String(err),
         });
-        if (i === attempts.length - 1) return [];
+        if (i === attempts.length - 1) return null;
         await sleep(i === 0 ? 300 : 800);
         continue;
       }
@@ -98,19 +111,19 @@ async function fetchLinks(category?: string): Promise<SharedLinkView[]> {
       status: res.status,
       cfRay: res.headers.get("cf-ray"),
     });
-    if (i === attempts.length - 1) return [];
+    if (i === attempts.length - 1) return null;
     await sleep(i === 0 ? 300 : 800);
   }
 
-  return [];
+  return null;
 }
 
 // 拉取 posts feed，三次退避策略同上
-async function fetchPosts(): Promise<PostSummaryView[]> {
+async function fetchPosts(): Promise<PostSummaryView[] | null> {
   const backendUrl = process.env.BACKEND_URL;
   if (!backendUrl) {
     console.error("[feed/page] BACKEND_URL is not configured");
-    return [];
+    return null;
   }
 
   const url = `${backendUrl}/api/posts/feed?limit=50&offset=0`;
@@ -140,7 +153,7 @@ async function fetchPosts(): Promise<PostSummaryView[]> {
         attempt: i,
         error: String(err),
       });
-      if (i === attempts.length - 1) return [];
+      if (i === attempts.length - 1) return null;
       await sleep(i === 0 ? 300 : 800);
       continue;
     }
@@ -151,13 +164,13 @@ async function fetchPosts(): Promise<PostSummaryView[]> {
           success: boolean;
           data?: PostSummaryView[];
         };
-        return json.success && json.data ? json.data : [];
+        return json.success && Array.isArray(json.data) ? json.data : null;
       } catch (err) {
         console.warn("[feed/page] posts non-JSON 2xx", {
           attempt: i,
           error: String(err),
         });
-        if (i === attempts.length - 1) return [];
+        if (i === attempts.length - 1) return null;
         await sleep(i === 0 ? 300 : 800);
         continue;
       }
@@ -167,11 +180,11 @@ async function fetchPosts(): Promise<PostSummaryView[]> {
       attempt: i,
       status: res.status,
     });
-    if (i === attempts.length - 1) return [];
+    if (i === attempts.length - 1) return null;
     await sleep(i === 0 ? 300 : 800);
   }
 
-  return [];
+  return null;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -179,6 +192,7 @@ function sleep(ms: number): Promise<void> {
 }
 
 interface FeedPageProps {
+  params: Promise<{ locale: string }>;
   searchParams: Promise<{ tab?: string; category?: string }>;
 }
 
@@ -192,20 +206,22 @@ export default async function FeedPage({ searchParams }: FeedPageProps) {
     resolvedParams.tab === "links" ? "links" : "posts";
   const category = resolvedParams.category ?? "";
 
-  // 按 Tab 并发拉数据，失败时降级为空数组
-  let links: SharedLinkView[] = [];
-  let posts: PostSummaryView[] = [];
+  // 空列表表示请求成功且暂无内容，null 表示数据源不可用。
+  let links: SharedLinkView[] | null = [];
+  let posts: PostSummaryView[] | null = [];
 
   if (tab === "links") {
     try {
       links = await fetchLinks(category || undefined);
     } catch (err) {
+      links = null;
       console.error("[feed/page] fetchLinks failed:", err);
     }
   } else {
     try {
       posts = await fetchPosts();
     } catch (err) {
+      posts = null;
       console.error("[feed/page] fetchPosts failed:", err);
     }
   }
@@ -248,7 +264,7 @@ export default async function FeedPage({ searchParams }: FeedPageProps) {
                   prefetch={false}
                   className="shrink-0 inline-block px-6 py-2.5 border border-[var(--foreground)] font-sans text-xs uppercase tracking-widest font-bold text-[var(--foreground)] hover:bg-[var(--foreground)] hover:text-[var(--background)] transition-all duration-200"
                 >
-                  + 丢个链接
+                  + {t("submit.title")}
                 </Link>
               ) : (
                 <Link
@@ -256,7 +272,7 @@ export default async function FeedPage({ searchParams }: FeedPageProps) {
                   prefetch={false}
                   className="shrink-0 inline-block px-6 py-2.5 border border-[var(--foreground)] font-sans text-xs uppercase tracking-widest font-bold text-[var(--foreground)] hover:bg-[var(--foreground)] hover:text-[var(--background)] transition-all duration-200"
                 >
-                  + 写篇文章
+                  + {t("write")}
                 </Link>
               )}
             </div>
@@ -265,7 +281,10 @@ export default async function FeedPage({ searchParams }: FeedPageProps) {
           {/* 一级 Tab（需要 useSearchParams，Suspense 包裹） */}
           <Suspense
             fallback={
-              <div className="h-10 animate-pulse bg-neutral-100 dark:bg-neutral-900 rounded mb-6" />
+              <div
+                aria-hidden="true"
+                className="h-10 motion-safe:animate-pulse bg-muted mb-6"
+              />
             }
           >
             <FeedTabSwitcher currentTab={tab} />
@@ -276,7 +295,10 @@ export default async function FeedPage({ searchParams }: FeedPageProps) {
             <div className="mb-8">
               <Suspense
                 fallback={
-                  <div className="h-8 animate-pulse bg-neutral-100 dark:bg-neutral-900 rounded" />
+                  <div
+                    aria-hidden="true"
+                    className="h-8 motion-safe:animate-pulse bg-muted"
+                  />
                 }
               >
                 <CategoryTabs />
@@ -285,19 +307,24 @@ export default async function FeedPage({ searchParams }: FeedPageProps) {
           )}
 
           {/* 内容区 */}
-          {tab === "posts" ? (
+          {posts === null || links === null ? (
+            <p
+              role="alert"
+              className="border border-dashed border-foreground/40 p-10 text-center text-sm"
+            >
+              {t("failed")}
+            </p>
+          ) : tab === "posts" ? (
             posts.length === 0 ? (
               <div className="border border-dashed border-[var(--foreground)]/40 p-10 text-center text-neutral-500 font-sans text-sm leading-relaxed">
-                <p>社区里还没有原创文章。</p>
-                <p className="text-xs text-neutral-400 mt-2">
-                  你的第一篇，可能会成为别人的路标。
-                </p>
+                <p>{t("noPosts")}</p>
+                <p className="text-xs text-neutral-400 mt-2">{t("invite")}</p>
                 <Link
                   href="/editor"
                   prefetch={false}
                   className="mt-4 inline-block font-mono text-xs uppercase tracking-widest text-[var(--foreground)] hover:text-[#CC0000] transition-colors"
                 >
-                  开始写 →
+                  {t("start")} →
                 </Link>
               </div>
             ) : (

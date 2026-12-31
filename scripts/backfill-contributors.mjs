@@ -58,7 +58,10 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import "dotenv/config";
 import fg from "fast-glob";
-import matter from "gray-matter";
+import {
+  contributorSkipReason,
+  parseDocFrontmatter,
+} from "./lib/contributor-frontmatter.mjs";
 // Prisma7更改到了client.ts
 import * as PrismaModule from "../generated/prisma/client.ts";
 const PrismaClient =
@@ -163,23 +166,6 @@ async function listDocFiles() {
       absolute: path.join(docsDirAbs, relative),
     }))
     .sort((a, b) => a.relative.localeCompare(b.relative));
-}
-
-// 解析 frontmatter，取 docId / title / isTranslation
-function parseDocFrontmatter(content) {
-  const parsed = matter(content);
-  const data = parsed.data || {};
-  const docId = typeof data.docId === "string" ? data.docId.trim() : "";
-  const title = typeof data.title === "string" ? data.title.trim() : "";
-  // 有 translatedFrom 字段即为翻译版，不计入贡献者统计
-  const isTranslation =
-    typeof data.translatedFrom === "string" && data.translatedFrom.length > 0;
-  return {
-    docId: docId || null,
-    title: title || null,
-    isTranslation,
-    frontmatter: data,
-  };
 }
 
 // 拉取某个“路径”的 commit（分页+rate limit + 错误处理）
@@ -485,13 +471,9 @@ async function main() {
     const raw = await fs.readFile(file.absolute, "utf8");
     const meta = parseDocFrontmatter(raw);
 
-    if (!meta.docId) {
-      log(`  ⚠️ 跳过 ${repoRelative}：缺少 docId`);
-      continue;
-    }
-    // 翻译版（frontmatter 有 translatedFrom）不统计贡献者
-    if (meta.isTranslation) {
-      log(`  ⏭  跳过翻译版：${repoRelative}`);
+    const skipReason = contributorSkipReason(meta, repoRelative);
+    if (skipReason) {
+      log(skipReason);
       continue;
     }
     const set = currentDocIdPaths.get(meta.docId) ?? new Set();

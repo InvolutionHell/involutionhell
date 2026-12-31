@@ -1,18 +1,18 @@
 import type { ReactNode } from "react";
+import { LoadingStatus } from "./LoadingStatus";
 
 export function PageSkeleton({
+  target,
   className,
   children,
 }: {
+  target: "feed" | "rank" | "profile";
   className: string;
   children: ReactNode;
 }) {
   return (
-    <div role="status" className="min-h-screen bg-background pt-32 pb-16">
-      <span className="sr-only">
-        <span className="[&:lang(en)]:hidden">正在加载…</span>
-        <span className="[&:lang(zh)]:hidden">Loading…</span>
-      </span>
+    <div className="min-h-screen bg-background pt-32 pb-16">
+      <LoadingStatus target={target} />
       <div
         aria-hidden="true"
         className={`mx-auto px-6 motion-safe:animate-pulse ${className}`}

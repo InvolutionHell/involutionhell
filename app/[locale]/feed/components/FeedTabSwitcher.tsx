@@ -1,6 +1,8 @@
 "use client";
 
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
+import { useRouter } from "@/i18n/navigation";
+import { useTranslations } from "next-intl";
 
 /**
  * 「原创文章 / 分享链接」顶级 Tab 切换。
@@ -13,6 +15,7 @@ export function FeedTabSwitcher({
 }: {
   currentTab: "posts" | "links";
 }) {
+  const t = useTranslations("feed");
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -36,16 +39,18 @@ export function FeedTabSwitcher({
   return (
     <div className="flex gap-0 border-b border-[var(--foreground)] mb-6">
       <button
+        aria-pressed={currentTab === "posts"}
         onClick={() => switchTab("posts")}
         className={`${base} ${currentTab === "posts" ? active : inactive}`}
       >
-        原创文章
+        {t("posts")}
       </button>
       <button
+        aria-pressed={currentTab === "links"}
         onClick={() => switchTab("links")}
         className={`${base} ${currentTab === "links" ? active : inactive}`}
       >
-        分享链接
+        {t("links")}
       </button>
     </div>
   );
