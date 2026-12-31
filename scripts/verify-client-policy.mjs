@@ -24,6 +24,13 @@ assert.ok(
   "需使用回环后端构建",
 );
 
+const analyticsScripts = new Map([
+  ["https://www.googletagmanager.com/gtag/js?id=G-ED4GVN8YVW", "ga"],
+  ["https://umami.involutionhell.com/script.js", "umami"],
+]);
+const analyticsHosts = new Set(
+  Array.from(analyticsScripts.keys(), (src) => new URL(src).hostname),
+);
 const fixtureId = randomUUID();
 const links = ["ok", "unavailable"].map((kind, i) => ({
   id: 91 + i,
@@ -70,6 +77,8 @@ try {
       serviceWorkers: "block",
     });
     let coverRequests = 0;
+    const requests = { ga: 0, umami: 0 };
+    let expectedRequests = 0;
     const errors = [];
     await ctx.route("**/*", async (route) => {
       const req = route.request();
@@ -94,13 +103,22 @@ try {
           body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="18"><rect width="32" height="18" fill="blue"/></svg>',
         });
       }
-      if (
-        req.resourceType() === "script" &&
-        ["www.googletagmanager.com", "umami.involutionhell.com"].includes(
-          url.hostname,
-        )
-      ) {
-        return route.fulfill({ contentType: "text/javascript", body: "" });
+      // 仅替换两个精确匹配的统计脚本，Giscus 等其他站外资源仍一律拦截。
+      if (analyticsHosts.has(url.hostname)) {
+        const provider = analyticsScripts.get(req.url());
+        if (
+          !provider ||
+          req.method() !== "GET" ||
+          req.resourceType() !== "script"
+        ) {
+          errors.push("统计脚本地址或请求类型异常");
+          return route.abort("blockedbyclient");
+        }
+        requests[provider]++;
+        return route.fulfill({
+          contentType: "text/javascript",
+          body: `window.policyCheck.executed.${provider}++;`,
+        });
       }
       return route.abort("blockedbyclient");
     });
@@ -108,7 +126,11 @@ try {
     page.setDefaultTimeout(13000);
     page.on("pageerror", () => errors.push("页面执行异常"));
     await page.addInitScript(() => {
-      window.policyCheck = { loaded: false, evalCount: 0 };
+      window.policyCheck = {
+        loaded: false,
+        evalCount: 0,
+        executed: { ga: 0, umami: 0 },
+      };
       window.addEventListener("securitypolicyviolation", (event) => {
         if (
           event.effectiveDirective === "script-src" &&
@@ -129,28 +151,45 @@ try {
         true,
       );
     });
-    async function go(path) {
+    async function go(path, expected) {
       const response = await page.goto(origin + "/" + lang + path, {
         waitUntil: "domcontentloaded",
       });
       assert.equal(response?.status(), 200);
       assert.equal(response.headers()["x-ih-revision"], revision);
       assert.ok(response.headers()["content-security-policy-report-only"]);
-      await page.waitForFunction(() => window.policyCheck.loaded);
+      // 每次整页导航重置执行计数。请求总数跨页累计，避免漏掉上一页迟到的请求。
+      await page.waitForFunction((minimum) => {
+        const { loaded, executed } = window.policyCheck;
+        return loaded && executed.ga >= minimum && executed.umami >= minimum;
+      }, expected);
+      assert.deepEqual(await page.evaluate(() => window.policyCheck.executed), {
+        ga: expected,
+        umami: expected,
+      });
+      expectedRequests += expected;
+      assert.deepEqual(requests, {
+        ga: expectedRequests,
+        umami: expectedRequests,
+      });
     }
-    for (const path of ["/sso/authorize", "/login", "/docs?state=example"]) {
-      await go(path);
-      assert.equal(await page.locator("#ih-ga,#ih-umami").count(), 0);
+    for (const path of [
+      "/sso/authorize",
+      "/login",
+      "/settings",
+      "/docs?state=example",
+      "/docs?code=example",
+    ]) {
+      await go(path, 0);
     }
-    await go("/docs/career/interview-prep/bq");
+    await go("/docs/career/interview-prep/bq", 1);
     await page.locator(".aui-modal-button").first().click();
     await page
       .locator(".aui-composer-input")
       .first()
       .waitFor({ state: "visible" });
-    assert.equal(await page.locator("#ih-ga,#ih-umami").count(), 2);
     assert.equal(await page.evaluate(() => window.policyCheck.evalCount), 0);
-    await go("/feed?tab=links&category=" + fixtureId + lang);
+    await go("/feed?tab=links&category=" + fixtureId + lang, 1);
     const ok = page.getByRole("link", { name: links[0].ogTitle, exact: true });
     const failed = page.getByRole("link", {
       name: links[1].ogTitle,
@@ -170,10 +209,15 @@ try {
     assert.equal(await failed.locator("img").count(), 0);
     assert.equal(await failed.getAttribute("href"), links[1].url);
     assert.ok(coverRequests > 0);
+    assert.deepEqual(requests, {
+      ga: expectedRequests,
+      umami: expectedRequests,
+    });
     assert.deepEqual(errors, []);
     await ctx.close();
     console.log(
-      lang + " 授权入口、统计加载、文档助手、CSP 动态执行和封面回退验证通过。",
+      lang +
+        " 敏感入口不加载统计，公开页 GA、Umami 各请求和执行一次，文档助手、CSP 动态执行和封面回退验证通过。",
     );
   }
 } finally {
