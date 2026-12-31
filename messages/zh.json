@@ -1,4 +1,22 @@
 {
+  "loading": {
+    "feed": "正在加载分享墙…",
+    "rank": "正在加载排行榜…",
+    "profile": "正在加载个人主页…",
+    "repos": "正在加载代码仓库…",
+    "hotDocs": "正在加载热门文档…"
+  },
+  "rank": {
+    "title": "排行榜",
+    "description": "贡献者和热门文档",
+    "contributors": "贡献者",
+    "hot": "热门文档",
+    "week": "7 天",
+    "month": "30 天",
+    "all": "全部时间",
+    "views": "浏览",
+    "failed": "热门文档暂时无法加载，请稍后重试。"
+  },
   "header": {
     "nav": {
       "docs": "文档",
@@ -306,7 +324,14 @@
       "learning": "学习方法",
       "lifestyle": "生活 & 随笔",
       "other": "其他"
-    }
+    },
+    "posts": "原创文章",
+    "links": "分享链接",
+    "write": "写篇文章",
+    "noPosts": "社区里还没有原创文章。",
+    "invite": "分享一次实践，帮下一位读者少走弯路。",
+    "start": "开始写",
+    "failed": "分享墙暂时无法加载，请稍后刷新重试。"
   },
   "search": {
     "placeholder": "搜索文档...",
@@ -337,6 +362,15 @@
     "heading": "贡献者"
   },
   "profile": {
+    "requestFailure": {
+      "label": "个人主页",
+      "title": "个人主页暂时加载失败",
+      "description": "请重试加载个人资料。如果仍然无法打开，请稍后再试。",
+      "reference": "错误编号 {digest}",
+      "retry": "重试",
+      "home": "返回首页",
+      "rank": "查看排行榜"
+    },
     "dossier": "User Dossier",
     "unregistered": {
       "note": "这位贡献者还没有入驻本站，以下数据来自代码仓库的贡献统计。",

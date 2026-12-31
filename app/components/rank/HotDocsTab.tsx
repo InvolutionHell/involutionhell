@@ -2,7 +2,8 @@
 
 import { useReducer, useEffect } from "react";
 import Link from "next/link";
-import { useLocale } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
+import { LoadingStatus } from "@/app/components/LoadingStatus";
 import { topDocHref } from "@/lib/top-doc-href";
 
 type HotDoc = {
@@ -18,33 +19,68 @@ type State =
   | { status: "error" }
   | { status: "ok"; docs: HotDoc[] };
 
-type Action =
-  | { type: "fetch" }
-  | { type: "ok"; docs: HotDoc[] }
-  | { type: "error" };
+type Action = { type: "ok"; docs: HotDoc[] } | { type: "error" };
 
 function reducer(_: State, action: Action): State {
-  if (action.type === "fetch") return { status: "loading" };
   if (action.type === "ok") return { status: "ok", docs: action.docs };
   return { status: "error" };
 }
 
-// 客户端 fetch 写死同源相对路径，由 Next.js rewrite（见 next.config.mjs 的
-// /analytics/:path*）代理到后端。
-//
-// 踩坑记录（2026-04-20）：之前这里从 NEXT_PUBLIC_BACKEND_URL 读 fallback，
-// 作为"本地 Next.js 没起、单独测 API"的逃生门。结果 Vercel env 被误配成
-// https://api.involutionhell.com，客户端 fetch 变成跨域请求 →
-// 后端未发 CORS header → 浏览器 ERR_FAILED (CORS preflight 失败)
-// → /rank?tab=hot 整块渲染"加载失败"。
-// 从根拔掉逃生门，同源代理永远成立；想 curl 测后端就直连 api 域名。
-
-export function HotDocsTab({ initialWindow }: { initialWindow: WindowParam }) {
-  const locale = useLocale();
-  const [windowParam, setWindowParam] = useReducer(
-    (_: WindowParam, next: WindowParam) => next,
-    initialWindow,
+function isHotDocList(value: unknown): value is HotDoc[] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (doc) =>
+        typeof doc?.path === "string" &&
+        Number.isFinite(doc.views) &&
+        (doc.title == null || typeof doc.title === "string"),
+    )
   );
+}
+
+export function HotDocsTab({ windowParam }: { windowParam: WindowParam }) {
+  const t = useTranslations("rank");
+  const handleWindowChange = (w: WindowParam) => {
+    const url = new URL(globalThis.location.href);
+    url.searchParams.set("window", w);
+    globalThis.history.replaceState(null, "", url.toString());
+  };
+
+  const windowOptions: { label: string; value: WindowParam }[] = [
+    { label: t("week"), value: "7d" },
+    { label: t("month"), value: "30d" },
+    { label: t("all"), value: "all" },
+  ];
+
+  return (
+    <div>
+      {/* 窗口切换 */}
+      <div className="flex gap-0 mb-8 border border-[var(--foreground)]">
+        {windowOptions.map((opt) => (
+          <button
+            key={opt.value}
+            aria-pressed={windowParam === opt.value}
+            onClick={() => handleWindowChange(opt.value)}
+            className={`flex-1 py-2 font-mono text-xs uppercase tracking-widest transition-colors ${
+              windowParam === opt.value
+                ? "bg-[var(--foreground)] text-[var(--background)]"
+                : "bg-[var(--background)] text-[var(--foreground)] hover:bg-[var(--foreground)]/10"
+            }`}
+          >
+            {opt.label}
+          </button>
+        ))}
+      </div>
+
+      {/* 切换时间范围只重置结果，按钮保留键盘焦点。 */}
+      <HotDocsResults key={windowParam} windowParam={windowParam} />
+    </div>
+  );
+}
+
+function HotDocsResults({ windowParam }: { windowParam: WindowParam }) {
+  const locale = useLocale();
+  const t = useTranslations();
   const [state, dispatch] = useReducer(reducer, { status: "loading" });
 
   useEffect(() => {
@@ -58,7 +94,8 @@ export function HotDocsTab({ initialWindow }: { initialWindow: WindowParam }) {
       const raw = sessionStorage.getItem(cacheKey);
       if (raw) {
         const cached = JSON.parse(raw) as { ts: number; docs: HotDoc[] };
-        if (Date.now() - cached.ts < CACHE_TTL_MS) {
+        const age = Date.now() - cached.ts;
+        if (age >= 0 && age < CACHE_TTL_MS && isHotDocList(cached.docs)) {
           // 命中缓存：直接渲染，跳过网络请求；没有 loading 闪烁
           dispatch({ type: "ok", docs: cached.docs });
           return;
@@ -68,7 +105,6 @@ export function HotDocsTab({ initialWindow }: { initialWindow: WindowParam }) {
       // sessionStorage 在隐私模式 / 配额超限会抛错，降级到正常请求
     }
 
-    dispatch({ type: "fetch" });
     fetch(`/analytics/top-docs?window=${windowParam}&limit=20`)
       .then((r) => {
         if (!r.ok) throw new Error();
@@ -78,9 +114,9 @@ export function HotDocsTab({ initialWindow }: { initialWindow: WindowParam }) {
         }>;
       })
       .then((body) => {
-        if (!body.success) throw new Error();
+        if (!body.success || !isHotDocList(body.data)) throw new Error();
         if (cancelled) return;
-        const docs = body.data ?? [];
+        const docs = body.data;
         dispatch({ type: "ok", docs });
         // 写入会话缓存，下次切 tab 秒回
         try {
@@ -100,55 +136,34 @@ export function HotDocsTab({ initialWindow }: { initialWindow: WindowParam }) {
     };
   }, [windowParam]);
 
-  const handleWindowChange = (w: WindowParam) => {
-    setWindowParam(w);
-    const url = new URL(globalThis.location.href);
-    url.searchParams.set("window", w);
-    globalThis.history.replaceState(null, "", url.toString());
-  };
-
-  const windowOptions: { label: string; value: WindowParam }[] = [
-    { label: "7D", value: "7d" },
-    { label: "30D", value: "30d" },
-    { label: "ALL TIME", value: "all" },
-  ];
-
   return (
     <div>
-      {/* 窗口切换 */}
-      <div className="flex gap-0 mb-8 border border-[var(--foreground)]">
-        {windowOptions.map((opt) => (
-          <button
-            key={opt.value}
-            onClick={() => handleWindowChange(opt.value)}
-            className={`flex-1 py-2 font-mono text-xs uppercase tracking-widest transition-colors ${
-              windowParam === opt.value
-                ? "bg-[var(--foreground)] text-[var(--background)]"
-                : "bg-[var(--background)] text-[var(--foreground)] hover:bg-[var(--foreground)]/10"
-            }`}
-          >
-            {opt.label}
-          </button>
-        ))}
-      </div>
-
       {/* 加载状态 */}
       {state.status === "loading" && (
-        <div className="flex flex-col gap-3">
-          {Array.from({ length: 5 }).map((_, i) => (
-            <div
-              key={i}
-              className="border border-[var(--foreground)] p-4 animate-pulse bg-[var(--foreground)]/5 h-16"
-            />
-          ))}
-        </div>
+        <>
+          <LoadingStatus target="hotDocs" />
+          <div
+            aria-hidden="true"
+            className="flex flex-col gap-3 motion-safe:animate-pulse"
+          >
+            {Array.from({ length: 5 }).map((_, i) => (
+              <div
+                key={i}
+                className="border border-[var(--foreground)] p-4 bg-muted h-20"
+              />
+            ))}
+          </div>
+        </>
       )}
 
       {/* 错误状态 */}
       {state.status === "error" && (
-        <div className="border border-[var(--foreground)] p-8 text-center">
+        <div
+          role="alert"
+          className="border border-[var(--foreground)] p-8 text-center"
+        >
           <p className="font-mono text-sm uppercase tracking-widest text-neutral-500">
-            加载失败，请稍后重试
+            {t("rank.failed")}
           </p>
         </div>
       )}
@@ -157,7 +172,7 @@ export function HotDocsTab({ initialWindow }: { initialWindow: WindowParam }) {
       {state.status === "ok" && state.docs.length === 0 && (
         <div className="border border-[var(--foreground)] p-8 text-center">
           <p className="font-mono text-sm uppercase tracking-widest text-neutral-500">
-            数据积累中…
+            {t("hotDocs.empty")}
           </p>
         </div>
       )}
@@ -184,10 +199,10 @@ export function HotDocsTab({ initialWindow }: { initialWindow: WindowParam }) {
               </div>
               <div className="shrink-0 text-right">
                 <div className="font-serif font-black text-2xl text-[#CC0000]">
-                  {doc.views.toLocaleString()}
+                  {doc.views.toLocaleString(locale)}
                 </div>
                 <div className="font-mono text-[10px] uppercase tracking-widest text-neutral-500">
-                  VIEWS
+                  {t("rank.views")}
                 </div>
               </div>
             </Link>

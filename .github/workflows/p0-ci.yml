@@ -99,8 +99,8 @@ jobs:
           pnpm build
           git diff --exit-code HEAD -- pnpm-lock.yaml
 
-      - name: 启动本地生产构建并核验响应头
-        timeout-minutes: 3
+      - name: 启动本地生产构建并核验响应头、会话和服务端重试
+        timeout-minutes: 5
         env:
           IH_EXPECTED_REVISION: ${{ github.sha }}
         run: |
@@ -115,3 +115,5 @@ jobs:
           timeout 90s node scripts/verify-security-headers.mjs "$origin"
           # 用临时回环服务验证同源转发，不使用真实登录凭据。
           timeout 45s node scripts/verify-browser-session.mjs "$origin"
+          # 会话测试释放回环地址后，统计实际到达后端的只读请求，验证恢复和持续失败。
+          timeout 45s node scripts/verify-ssr-retries.mjs "$origin"
