@@ -29,6 +29,8 @@ jobs:
       RAYON_NUM_THREADS: "2"
       # 构建使用仓库内的榜单快照，不访问生产接口。
       BACKEND_URL: http://127.0.0.1:8080
+      # 仅用于 CI 的合成地址。浏览器在本地拦截，服务端和边缘运行时关闭上报。
+      IH_TEST_SENTRY_DSN: https://0123456789abcdef0123456789abcdef@sentry.invalid/42
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -83,6 +85,8 @@ jobs:
       - name: 构建当前提交
         env:
           IH_BUILD_SHA: ${{ github.sha }}
+          SENTRY_DSN: ""
+          NEXT_PUBLIC_SENTRY_DSN: ${{ env.IH_TEST_SENTRY_DSN }}
         run: |
           test "$(git rev-parse HEAD)" = "$IH_BUILD_SHA"
           pnpm build
@@ -92,6 +96,8 @@ jobs:
         timeout-minutes: 3
         env:
           IH_EXPECTED_REVISION: ${{ github.sha }}
+          SENTRY_DSN: ""
+          NEXT_PUBLIC_SENTRY_DSN: ${{ env.IH_TEST_SENTRY_DSN }}
         run: |
           set -euo pipefail
           origin=http://127.0.0.1:3471
@@ -105,4 +111,5 @@ jobs:
           # 用临时回环服务验证同源转发，不使用真实登录凭据。
           # 在有沙箱的 Chrome 中验证真实页面，外部依赖均用本地数据替代。
           timeout 100s node scripts/verify-client-policy.mjs "$origin"
+          timeout 45s node scripts/verify-sentry.mjs "$origin"
           timeout 45s node scripts/verify-browser-session.mjs "$origin"

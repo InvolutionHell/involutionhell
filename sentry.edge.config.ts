@@ -18,6 +18,9 @@ Sentry.init({
   enabled: process.env.NODE_ENV === "production" && !!dsn,
   // 10% 是有意为之，server/edge/client 三处必须一致才能跨 runtime 串 trace。
   tracesSampleRate: 0.1,
+  // 服务端错误可能来自会话或问答请求，避免采集默认身份和操作历史。
+  sendDefaultPii: false,
+  maxBreadcrumbs: 0,
   debug: false,
   beforeSend: sanitizeTelemetry,
   beforeSendTransaction: sanitizeTelemetry,
