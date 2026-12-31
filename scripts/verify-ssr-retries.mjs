@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
+import parser from "next/dist/compiled/node-html-parser/index.js";
 
 // 和 verify-browser-session.mjs 串行运行，临时复用同一个回环后端端口。
 const host = "127.0.0.1";
@@ -89,9 +90,11 @@ function mockBackend(backend) {
   });
 }
 
-// 排除脚本内的翻译字典和序列化数据，只检查实际输出的 HTML。
+// 用 HTML 解析器读取页面节点，避免把序列化翻译和数据当成用户可见的内容。
 function markup(text) {
-  return text.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "");
+  const root = parser.parse(text);
+  for (const node of root.querySelectorAll("script, style")) node.remove();
+  return root;
 }
 async function verify(origin) {
   const get = (path) =>
@@ -116,14 +119,15 @@ async function verify(origin) {
     text += chunk;
     if (!early && text.includes("</ul>")) {
       const html = markup(text);
-      const lists = html.match(/<ul\b[^>]*>[\s\S]*?<\/ul>/g) ?? [];
+      const lists = html.querySelectorAll("ul");
       if (
-        html.includes(zh.loading.feed + "</span>") &&
-        lists.some((list) => (list.match(/<li\b/g) ?? []).length === 6)
+        html
+          .querySelectorAll('[role="status"]')
+          .some((el) => el.text.includes(zh.loading.feed)) &&
+        lists.some((list) => list.querySelectorAll("li").length === 6)
       ) {
         assert.ok(
-          html.includes('role="status"') &&
-            html.includes("motion-safe:animate-pulse"),
+          html.querySelector('[class~="motion-safe:animate-pulse"]'),
           "缺少可访问的加载骨架",
         );
         early = true;
@@ -144,14 +148,19 @@ async function verify(origin) {
       assert.ok([200, 500].includes(res.status), "个人页响应异常");
       profileRecovered =
         res.ok &&
-        html.includes("Example " + username + "</h1>") &&
-        html.includes("(@" + username + ")");
+        html
+          .querySelectorAll("h1")
+          .some((el) => el.text.trim() === "Example " + username) &&
+        html.text.includes("(@" + username + ")");
     } else {
       assert.ok(
         [200, mode === "missing" ? 404 : 500].includes(res.status),
         "异常状态不正确 " + mode,
       );
-      assert.ok(!html.includes("Example " + username), "异常时误显示个人资料");
+      assert.ok(
+        !html.text.includes("Example " + username),
+        "异常时误显示个人资料",
+      );
     }
   }
   assert.deepEqual(
@@ -161,15 +170,16 @@ async function verify(origin) {
   );
   assert.ok(
     early &&
-      recovered.includes(zh.feed.empty) &&
-      !recovered.includes('role="alert"'),
+      recovered.text.includes(zh.feed.empty) &&
+      !recovered.querySelector('[role="alert"]'),
     "分享墙未从首屏骨架恢复为空列表",
   );
   assert.ok(
     failed.ok &&
-      failure.includes('role="alert"') &&
-      failure.includes(en.feed.failed) &&
-      !failure.includes(en.feed.empty),
+      failure
+        .querySelectorAll('[role="alert"]')
+        .some((el) => el.text.includes(en.feed.failed)) &&
+      !failure.text.includes(en.feed.empty),
     "分享墙持续失败时未显示正确提示",
   );
   assert.ok(profileRecovered, "个人页元数据或正文未恢复");
@@ -177,8 +187,9 @@ async function verify(origin) {
   const rank = markup(await hot.text());
   assert.ok(
     hot.ok &&
-      rank.includes('role="status"') &&
-      rank.includes(en.loading.hotDocs + "</span>"),
+      rank
+        .querySelectorAll('[role="status"]')
+        .some((el) => el.text.includes(en.loading.hotDocs)),
     "热门文档缺少加载提示",
   );
   console.log(
