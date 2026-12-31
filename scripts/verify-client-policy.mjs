@@ -74,7 +74,18 @@ try {
     await ctx.route("**/*", async (route) => {
       const req = route.request();
       const url = new URL(req.url());
-      if (url.origin === origin) return route.continue();
+      if (url.origin === origin) {
+        // 打开助手会主动请求欢迎问题。拦截它，避免消耗同一进程内的限流测试额度。
+        if (url.pathname === "/api/suggestions")
+          return route.fulfill({ json: { questions: [] } });
+        if (url.pathname === "/analytics/events")
+          return route.fulfill({ status: 204 });
+        if (url.pathname === "/api/chat") {
+          errors.push("未提交问题时触发了模型请求");
+          return route.abort("blockedbyclient");
+        }
+        return route.continue();
+      }
       if (req.url() === links[0].ogCover) {
         coverRequests++;
         if (req.headers().referer) errors.push("向封面发送了来源");
@@ -127,8 +138,10 @@ try {
       assert.ok(response.headers()["content-security-policy-report-only"]);
       await page.waitForFunction(() => window.policyCheck.loaded);
     }
-    await go("/sso/authorize");
-    assert.equal(await page.locator("#ih-ga,#ih-umami").count(), 0);
+    for (const path of ["/sso/authorize", "/login", "/docs?state=example"]) {
+      await go(path);
+      assert.equal(await page.locator("#ih-ga,#ih-umami").count(), 0);
+    }
     await go("/docs/career/interview-prep/bq");
     await page.locator(".aui-modal-button").first().click();
     await page
