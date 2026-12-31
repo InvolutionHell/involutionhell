@@ -12,19 +12,25 @@ const rules = new Map(redirects.map((rule) => [rule.source, rule]));
 const lc = "/docs/career/interview-prep/leetcode/";
 
 describe("verified legacy documentation routes", () => {
-  test("matches only the verified 55 paths without wildcard, duplicate or chain", () => {
-    assert.equal(redirects.length, 55);
+  test("matches only the verified 57 paths without wildcard, duplicate or chain", () => {
+    assert.equal(redirects.length, 57);
     assert.equal(rules.size, redirects.length);
     assert.equal(
       redirects.filter((rule) => rule.statusCode === 301).length,
-      39,
+      41,
     );
     assert.equal(
       redirects.filter((rule) => rule.statusCode === 302).length,
       16,
     );
     for (const rule of redirects) {
-      assert.match(rule.source, /^\/(?:en\/|zh\/)?docs\/[\w/-]+$/);
+      // Only the two audited Counting Stars aliases contain encoded spaces.
+      const encodedCountingStars =
+        /^\/(?:en|zh)\/docs\/career\/interview-prep\/leetcode\/Counting%20Stars-Inter-Uni%20Programming%20Contest$/;
+      assert(
+        /^\/(?:en\/|zh\/)?docs\/[\w/-]+$/.test(rule.source) ||
+          encodedCountingStars.test(rule.source),
+      );
       assert.match(rule.destination, /^\/(?:en|zh)\/docs\/[\w/-]+$/);
       assert.equal(rules.has(rule.destination), false);
     }
@@ -76,6 +82,38 @@ describe("verified legacy documentation routes", () => {
       )?.destination,
       "/zh/docs/learn/cs/cpp-backend/handwritten-pool-components/2-handwritten-mempool1",
     );
+  });
+
+  test("matches the two space-bearing duplicate URLs without rewriting query", () => {
+    for (const locale of ["en", "zh"]) {
+      const prefix = "/" + locale + lc;
+      const old = new URL(
+        prefix +
+          "Counting Stars-Inter-Uni Programming Contest?utm_source=old&x=1",
+        "https://example.com",
+      );
+      const rule = rules.get(old.pathname);
+      assert.deepEqual(rule, {
+        source: prefix + "Counting%20Stars-Inter-Uni%20Programming%20Contest",
+        destination: prefix + "counting-stars-inter-uni-programming-contest",
+        statusCode: 301,
+      });
+      // Next's redirects preserve the request's query with plain-path
+      // destinations. Keep source/destination free of query/wildcard directives.
+      assert(!rule.source.includes("?"));
+      assert(!rule.destination.includes("?"));
+      assert.equal(old.search, "?utm_source=old&x=1");
+      assert.equal(
+        rules.has(
+          prefix + "Counting%20Stars-Inter-Uni%20Programming%20Contest-extra",
+        ),
+        false,
+      );
+      assert.equal(
+        rules.has(prefix + "counting-stars-inter-uni-programming-contest"),
+        false,
+      );
+    }
   });
 
   test("a newly created same-slug translation or directory overview suppresses the old alias", () => {
