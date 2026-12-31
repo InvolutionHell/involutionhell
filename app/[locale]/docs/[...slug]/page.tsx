@@ -2,6 +2,7 @@ import { getDocLocale, getPublishedDocLocales, source } from "@/lib/source";
 import { docPathname } from "@/lib/doc-entry";
 import { safeJsonLdString } from "@/lib/json-ld";
 import { SITE_URL } from "@/lib/site-url";
+import { docCard } from "@/lib/doc-card";
 import { ensureSeoDescription } from "@/lib/seo-description";
 import { DocsBody } from "fumadocs-ui/page";
 import { DocsPage } from "@/app/components/docs/DocsPage";
@@ -151,6 +152,7 @@ export default async function DocPage({ params }: Param) {
     description: articleDescription,
     url: docUrl,
     inLanguage: contentLocale === "en" ? "en-US" : "zh-CN",
+    image: docCard(page)?.image.url,
     publisher: {
       "@type": "Organization",
       name: "Involution Hell",
@@ -289,12 +291,15 @@ export async function generateMetadata({ params }: Param): Promise<Metadata> {
     locale: contentLocale,
   });
 
+  const card = docCard(page);
+  const images = card ? [card.image] : [];
   return {
     title: page.data.title,
     description: safeDescription,
     alternates: { canonical, languages: langs },
     openGraph: {
       type: "article",
+      images,
       title: page.data.title,
       description: safeDescription,
       url: canonical,
@@ -302,6 +307,7 @@ export async function generateMetadata({ params }: Param): Promise<Metadata> {
     },
     twitter: {
       card: "summary_large_image",
+      images,
       title: page.data.title,
       description: safeDescription,
     },
