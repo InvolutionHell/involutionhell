@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { createMDX } from "fumadocs-mdx/next";
 import createNextIntlPlugin from "next-intl/plugin";
 import { withSentryConfig } from "@sentry/nextjs";
+import { getLegacyDocRedirects } from "./lib/legacy-doc-redirects.mjs";
 
 // Next.js 16 detects multi-lockfile environments by searching upward for
 // pnpm-lock.yaml / package-lock.json / yarn.lock. 当父目录意外有 lockfile
@@ -61,6 +62,8 @@ const config = {
     // 英语用户由站内 <LocaleToggle /> 切到 /en/docs/...，cookie 同步偏好。
     // source 保持不带 locale 形式（匹配老 URL）。
     return [
+      // Exact known broken language aliases, before the locale negotiation.
+      ...getLegacyDocRedirects(projectRoot),
       // ============= i18n 段化前的 .en/.zh locale 文件后缀 → 段化 canonical =============
       // 段化（2026-05）前 locale 是文件后缀（/docs/foo.en），段化后变成 URL 段前缀
       // （/en/docs/foo）。GSC 里仍存着上百条 .en/.zh 旧 URL（最大一类 404）。
