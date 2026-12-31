@@ -20,7 +20,7 @@ export function clearLegacyAssistantSettings(updatedValue?: string) {
   }
 }
 
-type AssistantEndpoint = "/api/chat" | "/api/suggestions" | "/api/analytics";
+type AssistantEndpoint = "/api/chat" | "/api/suggestions" | "/analytics/events";
 
 export async function fetchAssistant(
   endpoint: AssistantEndpoint,
@@ -31,8 +31,14 @@ export async function fetchAssistant(
   if (marker !== getSessionMarker())
     throw new Error("会话已变更，请重新打开助手。");
   const headers = new Headers(init?.headers);
-  if (marker) headers.set("x-satoken", marker);
-  else headers.delete("x-satoken");
+  // 埋点由 Java 直接处理，聊天和建议由站点接口处理。只保留当前接口所需的标记。
+  headers.delete("satoken");
+  headers.delete("x-satoken");
+  if (marker)
+    headers.set(
+      endpoint === "/analytics/events" ? "satoken" : "x-satoken",
+      marker,
+    );
   return fetch(endpoint, {
     ...init,
     headers,

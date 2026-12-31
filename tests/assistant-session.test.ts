@@ -42,7 +42,7 @@ describe("助手隐私", () => {
     expect(() => clearLegacyAssistantSettings()).not.toThrow();
     await fetchAssistant("/api/chat", null, {
       credentials: "include",
-      headers: { "x-satoken": "stale" },
+      headers: { "x-satoken": "stale", satoken: "old" },
     });
     const init = request.mock.calls[0][1];
     expect(init).toMatchObject({
@@ -51,6 +51,30 @@ describe("助手隐私", () => {
       cache: "no-store",
     });
     expect(new Headers(init?.headers).has("x-satoken")).toBe(false);
+    expect(new Headers(init?.headers).has("satoken")).toBe(false);
+  });
+
+  it.each([
+    ["/analytics/events", "satoken"],
+    ["/api/chat", "x-satoken"],
+    ["/api/suggestions", "x-satoken"],
+  ] as const)("%s 仅发送该接口需要的会话标记", async (endpoint, field) => {
+    const marker = "ih1." + "a".repeat(64);
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => (key === SESSION_MARKER_KEY ? marker : null),
+    });
+    const request = vi.fn<typeof fetch>().mockResolvedValue(new Response());
+    vi.stubGlobal("fetch", request);
+    await fetchAssistant(endpoint, marker, {
+      method: "POST",
+      headers: { satoken: "old", "x-satoken": "old" },
+    });
+    const [url, init] = request.mock.calls[0];
+    expect(url).toBe(endpoint);
+    expect(init?.credentials).toBe("same-origin");
+    expect(Object.fromEntries(new Headers(init?.headers))).toEqual({
+      [field]: marker,
+    });
   });
 
   it("跨标签换号或退出后即使尚未收到存储事件也阻止旧页提交", async () => {
@@ -70,7 +94,9 @@ describe("助手隐私", () => {
     await expect(fetchAssistant("/api/chat", current)).rejects.toThrow();
     await expect(fetchAssistant("/api/suggestions", null)).rejects.toThrow();
     stored = null;
-    await expect(fetchAssistant("/api/analytics", current)).rejects.toThrow();
+    await expect(
+      fetchAssistant("/analytics/events", current),
+    ).rejects.toThrow();
     expect(request).toHaveBeenCalledOnce();
   });
 });

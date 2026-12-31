@@ -90,15 +90,15 @@ function DocsAssistantInner({ pageContext }: DocsAssistantProps) {
 
   // 只上报页面路径，排除搜索参数及登录回调片段。
   const logAnalyticsEvent = useCallback(
-    async (eventType: string, eventData?: Record<string, unknown>) => {
+    async (eventType: string, count?: number) => {
       try {
-        await fetchAssistant("/api/analytics", sessionMarker, {
+        await fetchAssistant("/analytics/events", sessionMarker, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             eventType,
             eventData: {
-              ...eventData,
+              count,
               chatId,
               url: window.location.origin + window.location.pathname,
               provider,
@@ -221,9 +221,7 @@ function DocsAssistantInner({ pageContext }: DocsAssistantProps) {
             const data = await response.json();
             if (data && Array.isArray(data.questions)) {
               setPendingSuggestions(data.questions);
-              logAnalyticsEvent("suggestions_generated", {
-                count: data.questions.length,
-              });
+              logAnalyticsEvent("suggestions_generated", data.questions.length);
             }
           }
         } catch {
