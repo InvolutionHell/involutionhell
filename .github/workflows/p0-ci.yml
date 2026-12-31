@@ -36,6 +36,12 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: 验证发布条件和中断回滚
+        run: |
+          bash -n ops/release/build.sh
+          python3 -B -m unittest discover -s ops/release
+          systemd-analyze verify ops/release/ih-release.service ops/release/ih-release.timer
+
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
