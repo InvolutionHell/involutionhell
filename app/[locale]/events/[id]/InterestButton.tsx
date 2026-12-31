@@ -11,6 +11,7 @@
  * 不做 SWR 集成：交互简单（只关心自己的点击），直接 useState + fetch 更直白
  */
 
+import { getSessionMarker } from "@/lib/browser-session";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/use-auth";
@@ -80,10 +81,10 @@ export function InterestButton({
     setCount((c) => c + (nextInterested ? 1 : -1));
 
     try {
-      const token = localStorage.getItem("satoken");
+      const marker = getSessionMarker();
       const res = await fetch(`/api/events/${eventId}/interest`, {
         method: nextInterested ? "POST" : "DELETE",
-        headers: token ? { satoken: token } : {},
+        headers: marker ? { satoken: marker } : {},
       });
       const json = (await res.json()) as InterestResponse;
       if (!res.ok || !json.success || !json.data) {

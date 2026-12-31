@@ -1,5 +1,6 @@
-import { NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 import { Redis } from "@upstash/redis";
+import { sameOrigin } from "@/lib/browser-session-server";
 import {
   contactSchema,
   milestoneSchema,
@@ -28,13 +29,18 @@ async function authorize(req: Request) {
     return { status: 503, canEdit: false };
   if (!token) return { status: 401, canEdit: false };
   try {
-    const result = await fetch(`${process.env.BACKEND_URL}/auth/me`, {
+    const result = await fetch(new URL("/auth/me", process.env.BACKEND_URL), {
       headers: { satoken: token },
       cache: "no-store",
+      redirect: "error",
+      signal: AbortSignal.timeout(8000),
     });
     if (!result.ok)
       return { status: result.status >= 500 ? 503 : 401, canEdit: false };
-    const user = identity.safeParse((await result.json()).data);
+    const payload = await result.json();
+    if (payload?.code === 401 || payload?.code === 403)
+      return { status: 401, canEdit: false };
+    const user = identity.safeParse(payload?.data);
     if (!user.success || !user.data.enabled || user.data.githubId === null)
       return { status: 403, canEdit: false };
     const id = String(user.data.githubId);
@@ -104,24 +110,34 @@ export async function GET(req: Request) {
     return response({ error: "Board data unavailable" }, 503);
   }
 }
-export async function POST(req: Request) {
+export async function POST(req: NextRequest) {
+  // 反向代理下 req.url 可能指向内部监听地址，与会话桥统一按站点 Host 校验。
+  if (!sameOrigin(req, true)) return response({ error: "Invalid origin" }, 403);
   const access = await authorize(req);
   if (access.status !== 200)
     return response({ error: "Access unavailable" }, access.status);
   if (!access.canEdit)
     return response({ error: "Editor permission required" }, 403);
-  if (req.headers.get("origin") !== new URL(req.url).origin)
-    return response({ error: "Invalid origin" }, 403);
-  if (!req.headers.get("content-type")?.includes("application/json"))
+  if (
+    req.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !==
+    "application/json"
+  )
     return response({ error: "JSON required" }, 415);
+  let parsed: unknown;
   try {
     const raw = await req.text();
     if (raw.length > 5000) return response({ error: "Request too large" }, 413);
-    const parsed: unknown = JSON.parse(raw);
+    parsed = JSON.parse(raw);
+  } catch {
+    return response({ error: "Invalid JSON" }, 400);
+  }
+  try {
     const milestone = z
       .object({ milestone: milestoneSchema.omit({ updatedAt: true }) })
       .safeParse(parsed);
     if (milestone.success) {
+      // 缺少初始快照或存储不可读时，两种编辑都不能写入。
+      await readBoard();
       const row = {
         ...milestone.data.milestone,
         updatedAt: new Date().toISOString(),

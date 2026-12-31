@@ -16,11 +16,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import {
-  LEETCODE_DIR_SLUG,
-  buildLeetcodeAsciiSlugByNumber,
-  leetcodeCanonicalUrl,
-} from "../lib/leetcode-slug.ts";
+import { buildLeetcodeSlugMap } from "../lib/leetcode-slug.ts";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -31,47 +27,15 @@ const LEETCODE_DIR = path.join(
 );
 const OUTPUT_FILE = path.join(PROJECT_ROOT, "generated/leetcode-slug-map.json");
 
-/**
- * 从文件名去掉 locale / 扩展名后缀，还原 Fumadocs 会当 slug 的 stem。
- *   2309兼具大小写的最好英文字母_translated.md          → 2309兼具大小写的最好英文字母_translated
- *   2241-design-an-atm-machine.zh.md                 → 2241-design-an-atm-machine
- *   [146]LRU 缓存_translated.md                       → [146]LRU 缓存_translated
- */
-function stripSuffix(filename: string): string {
-  let stem = filename.replace(/\.(md|mdx)$/i, "");
-  stem = stem.replace(/\.(en|zh)$/i, "");
-  return stem;
-}
-
 function main() {
   if (!fs.existsSync(LEETCODE_DIR)) {
     console.error(`[leetcode-slug-map] 目录不存在: ${LEETCODE_DIR}`);
     process.exit(1);
   }
 
-  const files = fs
-    .readdirSync(LEETCODE_DIR)
-    .filter((f) => /\.(md|mdx)$/i.test(f));
-
-  // 题号 → 英文 ASCII slug，给 leetcodeCanonicalUrl 把中文旧 URL 指向英文 canonical
-  const asciiByNumber = buildLeetcodeAsciiSlugByNumber(files);
-
-  // byName：当前中文命名文件的精确映射（覆盖无英文兄弟、只能走 zh 拼音页的情况）。
-  const byName: Record<string, string> = {};
-  for (const file of files) {
-    const stem = stripSuffix(file);
-    // 只给中文命名文件建映射：英文命名文件本身就是 canonical 目标，不必重定向自己；
-    // 纯 ASCII 的 _translated（如 219_translated）真实 slug == stem，旧 URL 直达即可。
-    if (!/[^ -~]/.test(stem)) continue;
-    byName[stem] = leetcodeCanonicalUrl(stem, asciiByNumber);
-  }
-
-  // byNumber：题号 → 英文页。兜住「中文文件已改名成英文、原中文 URL 在 GSC 里还活着」
-  // 的情况（如 46.全排列 → 文件已是 46-permutations，byName 里没有，但题号 46 能命中）。
-  const byNumber: Record<string, string> = {};
-  for (const [num, ascii] of asciiByNumber) {
-    byNumber[num] = `/en/docs/${LEETCODE_DIR_SLUG}/${ascii}`;
-  }
+  const { byName, byNumber } = buildLeetcodeSlugMap(
+    fs.readdirSync(LEETCODE_DIR),
+  );
 
   fs.mkdirSync(path.dirname(OUTPUT_FILE), { recursive: true });
   fs.writeFileSync(

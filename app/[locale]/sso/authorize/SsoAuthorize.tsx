@@ -1,5 +1,6 @@
 "use client";
 
+import { getSessionMarker } from "@/lib/browser-session";
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
@@ -29,7 +30,7 @@ export function SsoAuthorize() {
     () => parseSsoRequest(Object.fromEntries(searchParams)),
     [searchParams],
   );
-  const { user, status, logout } = useAuth();
+  const { user, status, logout, matchesSession } = useAuth();
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -63,11 +64,12 @@ export function SsoAuthorize() {
   const onContinue = async () => {
     setBusy(true);
     setFailed(false);
-    const redirect = await requestSsoRedirect(
-      req,
-      localStorage.getItem("satoken") ?? "",
-    );
-    if (redirect) {
+    const marker = getSessionMarker();
+    const redirect =
+      marker && matchesSession(user.id, marker)
+        ? await requestSsoRedirect(req, marker)
+        : null;
+    if (redirect && marker && getSessionMarker() === marker) {
       window.location.replace(redirect);
       return;
     }
@@ -113,9 +115,13 @@ export function SsoAuthorize() {
           className="w-48"
           variant="outline"
           disabled={busy}
-          onClick={() => {
+          onClick={async () => {
             setBusy(true);
-            logout();
+            try {
+              await logout();
+            } finally {
+              setBusy(false);
+            }
           }}
         >
           {t("switchAccount")}

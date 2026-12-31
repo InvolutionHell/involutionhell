@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { useAuth } from "@/lib/use-auth";
+import { useAccountForm } from "@/lib/account-form";
 import {
   contactGroups,
   contactStatuses,
@@ -55,127 +55,113 @@ const stages = [
 ] as const;
 
 export default function Board({ locale }: { locale: string }) {
-  const { status, user } = useAuth();
+  const { status, form } = useAccountForm();
+  // 用户或会话标记变化时，连同上次加载的私有数据和待保存的草稿一起卸载。
+  return (
+    <BoardView
+      key={form?.key ?? status}
+      locale={locale}
+      form={form}
+      status={status}
+    />
+  );
+}
+
+type BoardUpdate =
+  | Omit<Contact, "updatedAt">
+  | { milestone: Omit<Milestone, "updatedAt"> };
+
+function BoardView({
+  locale,
+  status,
+  form,
+}: { locale: string } & Pick<
+  ReturnType<typeof useAccountForm>,
+  "status" | "form"
+>) {
   const en = locale === "en";
   const ix = en ? 1 : 0;
   const t = (zh: string, english: string) => (en ? english : zh);
   const [loaded, setLoaded] = useState<{
-    userId: number;
     snapshot: Snapshot;
+    canEdit: boolean;
   } | null>(null);
-  const snapshot =
-    status === "authenticated" && user && loaded?.userId === user.id
-      ? loaded.snapshot
-      : null;
-  const [canEdit, setCanEdit] = useState(false);
+  const snapshot = loaded?.snapshot;
+  const canEdit = loaded?.canEdit === true;
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [busy, setBusy] = useState(!!form);
   const [filter, setFilter] = useState<"all" | Contact["status"]>("all");
   const [editing, setEditing] = useState<Contact | null>(null);
-  const [saving, setSaving] = useState(false);
-  const refresh = useCallback(
-    async (signal?: AbortSignal) => {
-      setLoading(true);
+  const request = useCallback(
+    async (change?: BoardUpdate, signal?: AbortSignal) => {
+      if (!form?.isCurrent() || signal?.aborted) return;
+      setBusy(true);
       setError("");
       try {
-        const token = localStorage.getItem("satoken");
-        const res = await fetch("/api/charity-board", {
-          headers: { "x-satoken": token ?? "" },
+        const result = await form.request("/api/charity-board", {
           cache: "no-store",
+          credentials: "same-origin",
           signal,
+          ...(change && {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(change),
+          }),
         });
-        if (signal?.aborted) return;
-        if (!res.ok) {
+        if (!result || signal?.aborted || !form.isCurrent()) return;
+        if (!result.ok) {
+          // 仅输入错误和容量限制可以保留编辑中的草稿。会话桥因换号返回的 409 没有正文。
+          if (
+            change &&
+            result.body &&
+            [400, 409, 413].includes(result.status)
+          ) {
+            setError("save");
+            return;
+          }
           setLoaded(null);
-          setCanEdit(false);
-          setError(res.status === 403 ? "forbidden" : "unavailable");
+          setEditing(null);
+          if (result.status === 401 || result.status === 409)
+            setError("session");
+          else setError(result.status === 403 ? "forbidden" : "unavailable");
           return;
         }
-        const data = await res.json();
-        if (!signal?.aborted && user)
-          setLoaded({
-            userId: user.id,
-            snapshot: snapshotSchema.parse(data.snapshot),
-          });
-        setCanEdit(data.canEdit === true);
+        const canEdit = result.body?.canEdit === true;
+        setLoaded({
+          snapshot: snapshotSchema.parse(result.body?.snapshot),
+          canEdit,
+        });
+        if (!canEdit || (change && "id" in change)) setEditing(null);
       } catch {
-        if (!signal?.aborted) {
+        if (signal?.aborted || !form.isCurrent()) return;
+        if (change) {
+          setError("save");
+        } else {
           setLoaded(null);
-          setCanEdit(false);
+          setEditing(null);
           setError("unavailable");
         }
       } finally {
-        if (!signal?.aborted) setLoading(false);
+        if (!signal?.aborted && form.isCurrent()) setBusy(false);
       }
     },
-    [user],
+    [form],
   );
   useEffect(() => {
-    if (status !== "authenticated") return;
+    if (!form) return;
     const controller = new AbortController();
-    void Promise.resolve().then(() => refresh(controller.signal));
+    void Promise.resolve().then(() => request(undefined, controller.signal));
     return () => controller.abort();
-  }, [status, user?.id, refresh]);
-  async function saveContact(e: React.FormEvent) {
+  }, [form, request]);
+  function saveContact(e: React.FormEvent) {
     e.preventDefault();
-    if (!editing || saving) return;
-    setSaving(true);
-    setError("");
-    try {
-      const data = {
-        id: editing.id,
-        name: editing.name,
-        organization: editing.organization,
-        group: editing.group,
-        status: editing.status,
-        note: editing.note,
-      };
-      const res = await fetch("/api/charity-board", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-satoken": localStorage.getItem("satoken") ?? "",
-        },
-        body: JSON.stringify(data),
-      });
-      if (!res.ok) throw new Error("save failed");
-      const body = await res.json();
-      if (user)
-        setLoaded({
-          userId: user.id,
-          snapshot: snapshotSchema.parse(body.snapshot),
-        });
-      setEditing(null);
-    } catch {
-      setError("save");
-    } finally {
-      setSaving(false);
-    }
+    if (!editing || !canEdit || busy) return;
+    const { id, name, organization, group, status, note } = editing;
+    void request({ id, name, organization, group, status, note });
   }
-  async function saveMilestone(id: Milestone["id"], next: Milestone["status"]) {
-    setSaving(true);
-    setError("");
-    try {
-      const res = await fetch("/api/charity-board", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-satoken": localStorage.getItem("satoken") ?? "",
-        },
-        body: JSON.stringify({ milestone: { id, status: next } }),
-      });
-      if (!res.ok) throw new Error("save failed");
-      const body = await res.json();
-      if (user)
-        setLoaded({
-          userId: user.id,
-          snapshot: snapshotSchema.parse(body.snapshot),
-        });
-    } catch {
-      setError("save");
-    } finally {
-      setSaving(false);
-    }
+  function saveMilestone(id: Milestone["id"], status: Milestone["status"]) {
+    if (!canEdit || busy) return;
+    void request({ milestone: { id, status } });
   }
   const contacts = snapshot?.contacts ?? [];
   const reached = contacts.filter((c) => c.status !== "planned");
@@ -245,7 +231,7 @@ export default function Board({ locale }: { locale: string }) {
               {t("登录", "Sign in")}
             </Link>
           </section>
-        ) : status === "loading" || (loading && !snapshot) ? (
+        ) : status === "loading" || (busy && !snapshot) ? (
           <p role="status" className={styles.panel}>
             {t("正在检查成员权限…", "Checking membership…")}
           </p>
@@ -292,14 +278,15 @@ export default function Board({ locale }: { locale: string }) {
                   </label>
                   <button
                     className={styles.action}
-                    disabled={loading}
-                    onClick={() => void refresh()}
+                    disabled={busy}
+                    onClick={() => void request()}
                   >
                     {t("刷新", "Refresh")}
                   </button>
                   {canEdit && (
                     <button
                       className={styles.action}
+                      disabled={busy}
                       onClick={() =>
                         setEditing({
                           id: crypto.randomUUID(),
@@ -350,6 +337,7 @@ export default function Board({ locale }: { locale: string }) {
                           {canEdit && (
                             <button
                               className={styles.edit}
+                              disabled={busy}
                               onClick={() => setEditing(c)}
                             >
                               {t("编辑", "Edit")}
@@ -387,7 +375,7 @@ export default function Board({ locale }: { locale: string }) {
                               <select
                                 aria-label={stage[ix]}
                                 value={state}
-                                disabled={saving}
+                                disabled={busy}
                                 onChange={(e) =>
                                   void saveMilestone(
                                     stageIds[i],
@@ -432,6 +420,7 @@ export default function Board({ locale }: { locale: string }) {
                 <label>
                   {t("联系人或部门", "Name or department")}
                   <input
+                    disabled={busy}
                     required
                     maxLength={120}
                     value={editing.name}
@@ -443,6 +432,7 @@ export default function Board({ locale }: { locale: string }) {
                 <label>
                   {t("机构", "Organization")}
                   <input
+                    disabled={busy}
                     required
                     maxLength={120}
                     value={editing.organization}
@@ -454,6 +444,7 @@ export default function Board({ locale }: { locale: string }) {
                 <label>
                   {t("类别", "Category")}
                   <select
+                    disabled={busy}
                     value={editing.group}
                     onChange={(e) =>
                       setEditing({
@@ -472,6 +463,7 @@ export default function Board({ locale }: { locale: string }) {
                 <label>
                   {t("状态", "Status")}
                   <select
+                    disabled={busy}
                     value={editing.status}
                     onChange={(e) =>
                       setEditing({
@@ -490,6 +482,7 @@ export default function Board({ locale }: { locale: string }) {
                 <label>
                   {t("备注", "Notes")}
                   <textarea
+                    disabled={busy}
                     maxLength={500}
                     value={editing.note}
                     onChange={(e) =>
@@ -500,13 +493,14 @@ export default function Board({ locale }: { locale: string }) {
                 <div className={styles.actions}>
                   <button
                     className={styles.action}
-                    disabled={saving}
+                    disabled={busy}
                     type="submit"
                   >
                     {t("保存", "Save")}
                   </button>
                   <button
                     className={styles.action}
+                    disabled={busy}
                     type="button"
                     onClick={() => setEditing(null)}
                   >
@@ -527,12 +521,30 @@ export default function Board({ locale }: { locale: string }) {
               )}
             </footer>
           </>
+        ) : error === "session" ? (
+          <section className={styles.panel}>
+            <h2>
+              {t(
+                "登录已过期或账号已切换",
+                "Session expired or account changed",
+              )}
+            </h2>
+            <button
+              className={styles.action}
+              onClick={() => window.location.reload()}
+            >
+              {t("刷新页面并重新验证", "Reload and verify your session")}
+            </button>
+          </section>
         ) : (
           <section className={styles.panel}>
             <h2>
               {error === "forbidden"
-                ? t("当前账号不是项目成员", "Not a project member")
-                : t("暂时无法读取看板", "Board unavailable")}
+                ? t("当前账号没有操作权限", "Access denied for this account")
+                : t(
+                    "看板暂未开放或服务不可用",
+                    "Board not open yet or temporarily unavailable",
+                  )}
             </h2>
             <p>
               {t(
@@ -540,7 +552,7 @@ export default function Board({ locale }: { locale: string }) {
                 "Contact the project lead for access.",
               )}
             </p>
-            <button className={styles.action} onClick={() => void refresh()}>
+            <button className={styles.action} onClick={() => void request()}>
               {t("重试", "Retry")}
             </button>
           </section>
