@@ -87,6 +87,13 @@ jobs:
           test "$(git rev-parse HEAD)" = "$IH_BUILD_SHA"
           pnpm build
           git diff --exit-code HEAD -- pnpm-lock.yaml
+          # 两个文档功能可以分批上线。对应路由合入后，必须检查真实静态产物。
+          if [[ -f app/rss.xml/route.ts || -f app/rss.en.xml/route.ts ]]; then
+            node scripts/verify-doc-rss.mjs
+          fi
+          if [[ -f 'app/og/docs/[image]/route.ts' ]]; then
+            node scripts/verify-doc-cards.mjs
+          fi
 
       - name: 启动本地生产构建并核验响应头
         timeout-minutes: 3
