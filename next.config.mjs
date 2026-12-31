@@ -38,6 +38,8 @@ function httpsOrigin(value) {
 /** @type {import('next').NextConfig} */
 const config = {
   reactStrictMode: true,
+  // 自托管容器只复制独立运行包，开发环境与常规构建保留默认输出。
+  ...(process.env.IH_STANDALONE === "1" ? { output: "standalone" } : {}),
   // 强制锁定 turbopack 和 SSR file tracing 的根目录到 frontend/ 自己，
   // 避免上层意外 lockfile 把 root 推错（详见文件顶部注释）。
   turbopack: {
@@ -362,6 +364,9 @@ const config = {
     ];
   },
   async headers() {
+    // 版本只取构建时的完整 Git 提交号，不将分支名或任意环境变量写入响应。
+    const revision =
+      process.env.IH_BUILD_SHA || process.env.VERCEL_GIT_COMMIT_SHA;
     const reportOnlyCsp = [
       "default-src 'self'",
       "base-uri 'self'",
@@ -401,6 +406,9 @@ const config = {
         // 同名响应头以后匹配的规则为准，SSO 的 DENY 必须排在全站规则之后。
         source: "/:path*",
         headers: [
+          ...(revision && /^[0-9a-f]{40}$/i.test(revision)
+            ? [{ key: "X-IH-Revision", value: revision.toLowerCase() }]
+            : []),
           { key: "X-Frame-Options", value: "SAMEORIGIN" },
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
