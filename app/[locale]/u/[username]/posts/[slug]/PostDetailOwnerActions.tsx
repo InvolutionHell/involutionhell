@@ -10,7 +10,7 @@ interface Props {
   postId: number;
   postSlug: string;
   authorUsername: string;
-  promotedAt: string | null;
+  promotedPrUrl: string | null;
   title: string;
   description: string | null;
   tags: string[];
@@ -25,7 +25,7 @@ export function PostDetailOwnerActions({
   postId,
   postSlug: _postSlug,
   authorUsername,
-  promotedAt,
+  promotedPrUrl,
   title,
   description,
   tags,
@@ -75,7 +75,7 @@ export function PostDetailOwnerActions({
     "font-mono text-[11px] uppercase tracking-widest transition-colors";
 
   return (
-    <div className="flex items-center gap-3 shrink-0 flex-wrap">
+    <div className="flex max-w-full items-center gap-3 shrink-0 flex-wrap">
       {/* 编辑（预留，后续迭代实现） */}
       <span
         className={`${btnBase} text-neutral-400 cursor-not-allowed opacity-50`}
@@ -92,14 +92,14 @@ export function PostDetailOwnerActions({
         {deleting ? "删除中..." : "删除"}
       </button>
 
-      {/* 收录进知识库：三态按钮（idle / pending / promoted） */}
       <PromoteToDocsButton
+        key={postId}
         postId={postId}
         title={title}
         description={description}
         tags={tags}
         contentMd={contentMd}
-        initialPromoted={promotedAt !== null}
+        initialPrUrl={promotedPrUrl}
         variant="detail"
       />
     </div>
