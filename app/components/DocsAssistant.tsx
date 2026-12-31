@@ -8,7 +8,9 @@ import {
 } from "@assistant-ui/react";
 import { useAISDKRuntime } from "@assistant-ui/react-ai-sdk";
 import { useChat } from "@ai-sdk/react";
-import { DefaultChatTransport } from "ai";
+import { DefaultChatTransport, generateId } from "ai";
+import { useAuth } from "@/lib/use-auth";
+import { fetchAssistant } from "@/lib/assistant-session";
 import { AssistantModal } from "@/app/components/assistant-ui/assistant-modal";
 import {
   AssistantSettingsProvider,
@@ -32,55 +34,29 @@ interface DocsAssistantProps {
   pageContext: PageContext;
 }
 
-function hashTransportConfig(value: string): string {
-  // 使用FNV-1a（32位）算法，避免在客户端聊天ID中嵌入原始API密钥。
-  let hash = 0x811c9dc5;
-
-  for (let i = 0; i < value.length; i += 1) {
-    hash ^= value.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193);
-  }
-
-  return (hash >>> 0).toString(36);
-}
-
 export function DocsAssistant({ pageContext }: DocsAssistantProps) {
+  const { status, sessionMarker } = useAuth();
+  if (status === "loading") return null;
+
+  // 切换账号、登录状态或文档时卸载整个助手，清除本页密钥、请求状态及对话。
   return (
-    <AssistantSettingsProvider>
+    <AssistantSettingsProvider
+      key={JSON.stringify([
+        sessionMarker,
+        pageContext.locale,
+        pageContext.slug,
+      ])}
+    >
       <DocsAssistantInner pageContext={pageContext} />
     </AssistantSettingsProvider>
   );
 }
 
 function DocsAssistantInner({ pageContext }: DocsAssistantProps) {
-  const { provider, openaiApiKey, geminiApiKey } = useAssistantSettings();
-
-  const apiKey =
-    provider === "openai"
-      ? openaiApiKey
-      : provider === "gemini"
-        ? geminiApiKey
-        : "";
-
-  // 按 slug 从 localStorage 读取或生成持久化会话 ID
-  // 同一文档页关闭后再打开依然复用同一 chatId，保持会话连续性
-  const [chatId] = useState<string>(() => {
-    // SSR 阶段无法访问 localStorage，生成占位 ID（不影响 DOM，不产生 hydration 警告）
-    if (typeof window === "undefined") {
-      return `chat-ssr-${Math.random().toString(36).slice(2)}`;
-    }
-    const key = `chat_id:${pageContext.slug ?? "__global__"}`;
-    const stored = localStorage.getItem(key);
-    if (stored) return stored;
-    const newId = `chat-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    localStorage.setItem(key, newId);
-    return newId;
-  });
-
-  const chatRuntimeId = useMemo(
-    () => `${chatId}:${provider}:${hashTransportConfig(apiKey)}`,
-    [chatId, provider, apiKey],
-  );
+  const { sessionMarker } = useAuth();
+  const { provider, apiKey, revision } = useAssistantSettings();
+  const [chatId] = useState(() => `chat-${generateId()}`);
+  const chatRuntimeId = `${chatId}:${revision}`;
 
   const transport = useMemo(
     () =>
@@ -89,21 +65,12 @@ function DocsAssistantInner({ pageContext }: DocsAssistantProps) {
         body: {
           pageContext,
           provider,
-          apiKey,
+          apiKey: provider === "intern" ? undefined : apiKey,
           chatId,
         },
-        // 在每次请求时动态读取 satoken，避免用户登录前创建 transport 导致 token 为空
-        fetch: async (url, init) => {
-          const token =
-            typeof window !== "undefined"
-              ? localStorage.getItem("satoken")
-              : null;
-          const headers = new Headers(init?.headers);
-          if (token) headers.set("x-satoken", token);
-          return fetch(url, { ...init, headers });
-        },
+        fetch: (_url, init) => fetchAssistant("/api/chat", sessionMarker, init),
       }),
-    [pageContext, provider, apiKey, chatId],
+    [pageContext, provider, apiKey, chatId, sessionMarker],
   );
 
   const [suggestions, setSuggestions] = useState<string[]>([]);
@@ -121,38 +88,28 @@ function DocsAssistantInner({ pageContext }: DocsAssistantProps) {
   const [isLoadingWelcome, setIsLoadingWelcome] = useState(false);
   const fetchedWelcomeRef = useRef(false);
 
-  // 埋点上报函数
-  // x-satoken 由服务端验证身份，不在 body 里传 userId（服务端自己解析）
+  // 只上报页面路径，排除搜索参数及登录回调片段。
   const logAnalyticsEvent = useCallback(
     async (eventType: string, eventData?: Record<string, unknown>) => {
       try {
-        const token =
-          typeof window !== "undefined"
-            ? localStorage.getItem("satoken")
-            : null;
-        const headers: Record<string, string> = {
-          "Content-Type": "application/json",
-        };
-        if (token) headers["x-satoken"] = token;
-
-        await fetch("/api/analytics", {
+        await fetchAssistant("/api/analytics", sessionMarker, {
           method: "POST",
-          headers,
+          headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             eventType,
             eventData: {
               ...eventData,
               chatId,
-              url: window.location.href,
+              url: window.location.origin + window.location.pathname,
               provider,
             },
           }),
         });
-      } catch (e) {
-        console.error("Failed to log analytics event:", e);
+      } catch {
+        // 上报失败不影响对话。
       }
     },
-    [chatId, provider],
+    [chatId, provider, sessionMarker],
   );
 
   // 组件挂载时上报打开事件
@@ -192,16 +149,19 @@ function DocsAssistantInner({ pageContext }: DocsAssistantProps) {
 
       (async () => {
         try {
-          const response = await fetch("/api/suggestions", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              messages: [],
-              pageContext,
-              provider,
-              apiKey,
-            }),
-          });
+          const response = await fetchAssistant(
+            "/api/suggestions",
+            sessionMarker,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                messages: [],
+                pageContext,
+                provider: "intern",
+              }),
+            },
+          );
 
           if (response.ok) {
             const data = await response.json();
@@ -210,14 +170,14 @@ function DocsAssistantInner({ pageContext }: DocsAssistantProps) {
               setWelcomeSuggestions(data.questions);
             }
           }
-        } catch (error) {
-          console.error("获取欢迎建议失败:", error);
+        } catch {
+          // 建议不可用时保留主对话，不输出可能包含用户输入的第三方异常。
         } finally {
           setIsLoadingWelcome(false);
         }
       })();
     }
-  }, [messages.length, pageContext, provider, apiKey]);
+  }, [messages.length, pageContext, sessionMarker]);
 
   // 跟踪上一次的状态，用于检测对话结束
   const prevStatusRef = useRef(chatStatus);
@@ -242,16 +202,20 @@ function DocsAssistantInner({ pageContext }: DocsAssistantProps) {
 
       (async () => {
         try {
-          const response = await fetch("/api/suggestions", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              messages: currentMessages,
-              pageContext,
-              provider,
-              apiKey,
-            }),
-          });
+          const response = await fetchAssistant(
+            "/api/suggestions",
+            sessionMarker,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                messages: currentMessages,
+                pageContext,
+                provider,
+                apiKey: provider === "intern" ? undefined : apiKey,
+              }),
+            },
+          );
 
           if (response.ok) {
             const data = await response.json();
@@ -262,8 +226,8 @@ function DocsAssistantInner({ pageContext }: DocsAssistantProps) {
               });
             }
           }
-        } catch (error) {
-          console.error("获取建议失败:", error);
+        } catch {
+          // 建议不可用时保留主对话，不输出可能包含用户输入的第三方异常。
         } finally {
           setIsFetchingSuggestions(false);
         }
@@ -295,6 +259,7 @@ function DocsAssistantInner({ pageContext }: DocsAssistantProps) {
     pageContext,
     provider,
     apiKey,
+    sessionMarker,
     isFetchingSuggestions,
     pendingSuggestions,
     logAnalyticsEvent,
@@ -443,7 +408,6 @@ function deriveAssistantError(
 
   let showSettingsCTA = false;
 
-  // For intern provider, don't show settings CTA for API key related errors
   // 对于书生，不要显示 API 密钥相关的错误
   if (
     provider !== "intern" &&
@@ -458,18 +422,18 @@ function deriveAssistantError(
     showSettingsCTA = true;
   }
 
-  let friendlyMessage = message || fallback.message;
+  let friendlyMessage =
+    provider === "intern" && message ? message : fallback.message;
 
   if (showSettingsCTA) {
-    friendlyMessage =
-      message && message.length > 0
-        ? message
-        : `The ${providerLabel} API key looks incorrect. Update it in settings and try again.`;
+    friendlyMessage = `The ${providerLabel} API key looks incorrect. Update it in settings and try again.`;
   } else if (statusCode === 429) {
     // 优先用服务端返回的中文友好提示（rate_limited / quota_exhausted），
     // 只在服务端没给消息时才兜底到默认英文文案
     friendlyMessage =
-      message && message.length > 0 ? message : "请求太频繁，请稍等片刻再试。";
+      provider === "intern" && message
+        ? message
+        : "请求太频繁，请稍等片刻再试。";
   } else if (statusCode && statusCode >= 500) {
     friendlyMessage =
       message && message.length > 0
@@ -517,7 +481,6 @@ function extractErrorFromResponseBody(body: string): string | undefined {
       return parsed.error.trim();
     }
   } catch {
-    // Ignore JSON parsing issues and fall back to the raw body text.
     // 忽略 JSON 解析问题，回退到原始正文文本。
   }
 

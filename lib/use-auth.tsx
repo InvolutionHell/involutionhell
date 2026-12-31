@@ -1,7 +1,25 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { useLocale } from "next-intl";
+import {
+  endBrowserSession,
+  exchangeSession,
+  getSessionMarker,
+  loadBrowserSession,
+  SESSION_MARKER_KEY,
+} from "@/lib/browser-session";
+import {
+  clearLegacyAssistantSettings,
+  LEGACY_ASSISTANT_KEY,
+} from "@/lib/assistant-session";
 import { authorizePath, takePending } from "@/lib/sso";
 
 // 对应后端 UserView DTO 的 TypeScript 类型
@@ -23,53 +41,18 @@ type AuthStatus = "loading" | "authenticated" | "unauthenticated";
 interface AuthContextValue {
   user: UserView | null;
   status: AuthStatus;
-  matchesSession: (userId: number, token: string) => boolean;
+  sessionMarker: string | null;
+  matchesSession: (userId: number, marker: string) => boolean;
   logout: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue>({
   user: null,
   status: "loading",
+  sessionMarker: null,
   matchesSession: () => false,
   logout: async () => {},
 });
-
-// 从 localStorage 读取 satoken
-function getStoredToken(): string | null {
-  if (typeof window === "undefined") return null;
-  return localStorage.getItem("satoken");
-}
-
-/**
- * 把 satoken 同步写一份到 `.involutionhell.com` 域名的 cookie。
- *
- * 为什么需要：直接访问 api.involutionhell.com/admin/pgadmin/*（新标签页打开 pgAdmin）
- * 时浏览器不会主动发 `satoken` header——业务 API 是走 Next.js rewrite 同源的，所以
- * 前端能手动附 header；但新标签直连 api 子域就只能靠 cookie 自动带。
- *
- * Caddy 在 api 子域前放了 forward_auth 钩子调后端 /api/admin/pgadmin-check，
- * sa-token 默认从 cookie 读 token（sa-token.is-read-cookie=true 默认开），
- * 只要 cookie 存在且对应 satoken 在后端会话库里且拥有 admin 角色就放行。
- *
- * 本地开发（localhost）的 Domain 属性要留空，浏览器会默认绑当前 host；
- * 生产（involutionhell.com + api.involutionhell.com）要显式写 `.involutionhell.com`
- * 否则两个子域 cookie 各存各的。
- */
-function syncTokenCookie(token: string | null) {
-  if (typeof document === "undefined") return;
-  const isLocalhost =
-    window.location.hostname === "localhost" ||
-    window.location.hostname === "127.0.0.1";
-  const domainAttr = isLocalhost ? "" : "; Domain=.involutionhell.com";
-  const secureAttr = window.location.protocol === "https:" ? "; Secure" : "";
-  if (token) {
-    // 30 天 TTL 和 sa-token 服务端配置保持一致（application.properties 里 2592000）
-    document.cookie = `satoken=${encodeURIComponent(token)}; Path=/${domainAttr}; Max-Age=2592000; SameSite=Lax${secureAttr}`;
-  } else {
-    // 清除：设空值并 Max-Age=0；Domain / Path 必须与写入时一致浏览器才认这是"同一条"
-    document.cookie = `satoken=; Path=/${domainAttr}; Max-Age=0; SameSite=Lax${secureAttr}`;
-  }
-}
 
 const LOGIN_NONCE_KEY = "ih:login:nonce";
 
@@ -98,118 +81,173 @@ export function takeLoginNonce(
   return !!stored && echoed === stored;
 }
 
-// 调用后端 /auth/me 验证 token 并获取用户信息
-// 走 Next.js rewrite（/auth/* → 后端），浏览器无跨域问题
-async function fetchCurrentUser(token: string): Promise<UserView | null> {
-  try {
-    const res = await fetch("/auth/me", {
-      headers: { satoken: token },
-    });
-    if (!res.ok) return null;
-    // 后端返回 ApiResponse<UserView>，实际用户数据在 .data 字段
-    const body = await res.json();
-    return (body.data as UserView) ?? null;
-  } catch {
-    return null;
+type VerifiedSession = { user: UserView; marker: string };
+type SessionState = VerifiedSession | null | undefined;
+
+// 同一标签页只采用最后一次校验的结果。undefined 表示正在校验，旧账户的组件应立即卸载。
+export function observeBrowserSession(
+  locale: string,
+  publish: (session: SessionState) => void,
+) {
+  let generation = 0;
+  let stopped = false;
+  const loginError = () =>
+    window.location.replace(`/${locale}/login?error=oauth_state`);
+
+  async function refresh(oauthToken?: string) {
+    const current = ++generation;
+    let session: VerifiedSession | null;
+    try {
+      session = oauthToken
+        ? await exchangeSession(oauthToken)
+        : await loadBrowserSession();
+    } catch {
+      if (stopped || current !== generation) return;
+      // 服务暂时不可用时保留已有标记，禁止使用未验证身份。
+      publish(null);
+      if (oauthToken) loginError();
+      return;
+    }
+    if (stopped || current !== generation) return;
+    if (!session || session.marker !== getSessionMarker()) {
+      publish(null);
+      return;
+    }
+    publish(session);
+    try {
+      const pending = takePending(window.sessionStorage);
+      if (pending) window.location.replace(authorizePath(pending));
+    } catch {
+      // 禁用临时存储时无法续接 SSO，不影响已验证的登录。
+    }
   }
+
+  function start() {
+    if (stopped) return;
+    clearLegacyAssistantSettings();
+    const params = new URLSearchParams(window.location.hash.slice(1));
+    const token = params.get("token");
+    if (!token) {
+      void refresh();
+      return;
+    }
+
+    // 先从地址栏移除凭据，即使浏览器禁用存储或交换失败也不留在历史记录中。
+    const nonce = params.get("n");
+    params.delete("token");
+    params.delete("n");
+    const rest = params.toString();
+    window.history.replaceState(
+      window.history.state,
+      "",
+      window.location.pathname +
+        window.location.search +
+        (rest ? "#" + rest : ""),
+    );
+    try {
+      if (takeLoginNonce(window.sessionStorage, nonce)) {
+        void refresh(token);
+        return;
+      }
+    } catch {
+      // 无法验证本标签页发起的登录时拒绝交换。
+    }
+    loginError();
+  }
+
+  function revalidate() {
+    publish(undefined);
+    void refresh();
+  }
+
+  function onStorage(event: StorageEvent) {
+    if (event.key === SESSION_MARKER_KEY || event.key === null) revalidate();
+    if (event.key === LEGACY_ASSISTANT_KEY && event.newValue) {
+      clearLegacyAssistantSettings(event.newValue);
+    }
+  }
+  function onPageShow(event: PageTransitionEvent) {
+    if (event.persisted) {
+      clearLegacyAssistantSettings();
+      revalidate();
+    }
+  }
+
+  // 严格模式会先挂载、清理再挂载。只允许真正存活的实例消费一次性登录凭据。
+  queueMicrotask(start);
+  window.addEventListener("storage", onStorage);
+  window.addEventListener("pageshow", onPageShow);
+
+  return {
+    stop() {
+      stopped = true;
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("pageshow", onPageShow);
+    },
+    async logout(session: VerifiedSession) {
+      if (stopped || session.marker !== getSessionMarker()) return;
+      const current = ++generation;
+      publish(undefined);
+      clearLegacyAssistantSettings();
+      try {
+        await endBrowserSession(session.marker);
+        if (!stopped && current === generation) publish(null);
+      } catch {
+        if (stopped || current !== generation) return;
+        if (getSessionMarker() !== session.marker) {
+          revalidate();
+          return;
+        }
+        publish(session);
+        window.alert(
+          locale === "zh"
+            ? "退出登录失败，请重试。"
+            : "Sign out failed. Please try again.",
+        );
+      }
+    },
+  };
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  // 只认可同一次 /auth/me 验证的用户和令牌，其他标签页可能更新本地登录状态。
-  const [session, setSession] = useState<{
-    user: UserView;
-    token: string;
-  } | null>(null);
-  const user = session?.user ?? null;
-  const matchesSession = (userId: number, token: string) =>
-    session?.user.id === userId && session.token === token;
-  const [status, setStatus] = useState<AuthStatus>("loading");
+  const [session, setSession] = useState<SessionState>(undefined);
+  const observer = useRef<ReturnType<typeof observeBrowserSession> | null>(
+    null,
+  );
   const locale = useLocale();
 
   useEffect(() => {
-    // 1. 检查 URL fragment 中是否携带 #token=xxx（后端 OAuth 登录成功后跳回来时携带）
-    // 使用 fragment 而非 query param：fragment 不会出现在服务器日志和 Referer 头中
-    const hashParams = new URLSearchParams(window.location.hash.slice(1));
-    const hashToken = hashParams.get("token");
-    const urlToken =
-      hashToken && takeLoginNonce(sessionStorage, hashParams.get("n"))
-        ? hashToken
-        : null;
-
-    if (urlToken) {
-      // 存入 localStorage + 同步写 cookie（供 api 子域直连场景使用，比如 pgAdmin）
-      localStorage.setItem("satoken", urlToken);
-      syncTokenCookie(urlToken);
-    }
-    if (hashToken) {
-      // 用 replaceState 清除 URL 中的 fragment，避免刷新或分享时 token 泄露
-      hashParams.delete("token");
-      hashParams.delete("n");
-      const newHash = hashParams.toString();
-      const newUrl =
-        window.location.pathname +
-        window.location.search +
-        (newHash ? "#" + newHash : "");
-      window.history.replaceState(null, "", newUrl);
-    }
-    // nonce 对不上：丢弃 token 并让用户重新登录。不 takePending，SSO 请求留到下次登录成功后续接
-    if (hashToken && !urlToken) {
-      window.location.replace(`/${locale}/login?error=oauth_state`);
-      return;
-    }
-
-    // 2. 读取存储的 token，调用后端验证并获取用户信息
-    const token = urlToken ?? getStoredToken();
-    if (!token) {
-      // 异步设置，避免在 effect 中同步调用 setState 触发级联渲染
-      Promise.resolve().then(() => {
-        setSession(null);
-        setStatus("unauthenticated");
-      });
-      return;
-    }
-
-    fetchCurrentUser(token).then((u) => {
-      if (u) {
-        setSession({ user: u, token });
-        setStatus("authenticated");
-        // 已登录用户每次刷新也重写 cookie，覆盖掉可能过期 / 丢失的副本
-        syncTokenCookie(token);
-        // 登录前在 /sso/authorize 存下的请求：不管走哪种登录方式回来，都在这里接上
-        const pending = takePending(sessionStorage);
-        if (pending) window.location.replace(authorizePath(pending));
-      } else {
-        // token 无效或已过期，localStorage + cookie 都清
-        localStorage.removeItem("satoken");
-        syncTokenCookie(null);
-        setSession(null);
-        setStatus("unauthenticated");
-      }
-    });
+    const current = observeBrowserSession(locale, setSession);
+    observer.current = current;
+    return () => current.stop();
   }, [locale]);
 
-  // 退出登录：清除 token，调用后端注销接口
+  const matchesSession = useCallback(
+    (userId: number, marker: string) =>
+      session?.user.id === userId &&
+      session.marker === marker &&
+      getSessionMarker() === marker,
+    [session],
+  );
   const logout = async () => {
-    const token = getStoredToken();
-    if (token) {
-      try {
-        // 走 Next.js rewrite，同源请求
-        await fetch("/auth/logout", {
-          method: "POST",
-          headers: { satoken: token },
-        });
-      } catch {
-        // 即使后端调用失败，也清除本地 token
-      }
-      localStorage.removeItem("satoken");
-    }
-    syncTokenCookie(null);
-    setSession(null);
-    setStatus("unauthenticated");
+    if (session) await observer.current?.logout(session);
   };
-
+  const status: AuthStatus =
+    session === undefined
+      ? "loading"
+      : session
+        ? "authenticated"
+        : "unauthenticated";
   return (
-    <AuthContext.Provider value={{ user, status, matchesSession, logout }}>
+    <AuthContext.Provider
+      value={{
+        user: session?.user ?? null,
+        status,
+        sessionMarker: session?.marker ?? null,
+        matchesSession,
+        logout,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );
