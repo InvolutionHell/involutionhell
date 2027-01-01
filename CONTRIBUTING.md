@@ -186,15 +186,15 @@ git push origin doc_raven
    # 检查当前版本
    pnpm --version
 
-   # 应该显示: 10.20.0
+   # 应该显示: 10.34.11
    # 如果不是，请使用以下命令之一：
 
    # 方法 1: 使用 corepack（推荐）
    corepack enable
-   corepack prepare pnpm@10.20.0 --activate
+   corepack prepare pnpm@10.34.11 --activate
 
    # 方法 2: 全局安装
-   npm install -g pnpm@10.20.0
+   npm install -g pnpm@10.34.11
    ```
 
 2. **验证版本一致性**：
@@ -228,7 +228,7 @@ git push origin doc_raven
 ```bash
 # 1. 确认并切换到正确的 pnpm 版本
 corepack enable
-pnpm --version  # 确认是 10.20.0
+pnpm --version  # 确认是 10.34.11
 
 # 2. 删除 node_modules 和重新安装
 rm -rf node_modules
@@ -269,7 +269,7 @@ cd involutionhell
 
 **重要：为了避免 pnpm-lock.yaml 格式不一致的问题，请务必使用项目指定的 pnpm 版本！**
 
-本项目已在 `package.json` 中锁定了 pnpm 版本（`"packageManager": "pnpm@10.20.0"`），推荐使用 **corepack** 来自动管理正确的版本：
+本项目已在 `package.json` 中锁定了 pnpm 版本（`"packageManager": "pnpm@10.34.11"`），推荐使用 **corepack** 来自动管理正确的版本：
 
 #### 方式一：使用 Corepack（推荐）
 
@@ -279,7 +279,7 @@ Corepack 是 Node.js 16.9+ 自带的工具，能自动使用 `package.json` 中�
 # 启用 corepack
 corepack enable
 
-# 安装依赖（corepack 会自动使用 pnpm@10.20.0）
+# 安装依赖（corepack 会自动使用 pnpm@10.34.11）
 pnpm install
 ```
 
@@ -288,8 +288,8 @@ pnpm install
 如果不想使用 corepack，可以手动安装项目指定的 pnpm 版本：
 
 ```bash
-# 安装 pnpm 10.20.0
-npm install -g pnpm@10.20.0
+# 安装 pnpm 10.34.11
+npm install -g pnpm@10.34.11
 
 # 安装依赖
 pnpm install
@@ -302,7 +302,7 @@ pnpm install
 ```bash
 # 检查 pnpm 版本
 pnpm --version
-# 应该输出: 10.20.0
+# 应该输出: 10.34.11
 
 # 或使用项目提供的检查脚本
 pnpm check:pnpm-version
