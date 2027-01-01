@@ -104,9 +104,12 @@ function indexFor(locale: Locale) {
       );
       // 长文可能占满全文搜索的前若干条。精确命中的页名仍应能直接定位。
       for (const page of pages) {
-        const key = page.title.toLowerCase().trim();
+        const key = page.title.replace(/\s+/g, " ").trim().toLowerCase();
         const excerpt =
-          page.description || page.structuredData.contents[0]?.content;
+          page.description?.trim() ||
+          page.structuredData.contents
+            .find((part) => part.content.trim())
+            ?.content.trim();
         const hits: SortedResult[] = titles.get(key) ?? [];
         const link = { id: page.id, url: page.url };
         hits.push({ ...link, type: "page", content: page.title });
@@ -140,17 +143,35 @@ const pageWords = new Set(
   ),
 );
 
-function queryTerms(messages: UIMessage[], locale: Locale, hasPage: boolean) {
+function questionText(messages: UIMessage[]) {
   const last = messages.at(-1);
-  if (last?.role !== "user" || !Array.isArray(last.parts)) return [];
+  if (last?.role !== "user" || !Array.isArray(last.parts)) return "";
   let text = "";
   for (const part of last.parts) {
     if (part?.type !== "text" || typeof part.text !== "string") continue;
     text += (text ? " " : "") + part.text.trim().slice(0, 160 - text.length);
     if (text.length >= 160) break;
   }
-  if (!text) return [];
-  const query = text.slice(0, 160).toLowerCase();
+  return text.slice(0, 160).replace(/\s+/g, " ").trim();
+}
+
+// 分词会丢失标题中的标点、介词和大小写。只对整个问句或去掉请求用语后的完整标题做精确匹配。
+function requestedTitle(text: string) {
+  const subject = text
+    .replace(/^(?:请?(?:介绍|解释|讲解)|(?:please )?explain )/i, "")
+    .trim()
+    .replace(/[?？。]$/, "")
+    .trim();
+  const pairs = ["「」", "《》", "“”", '""'];
+  return pairs.some(
+    ([start, end]) => subject.startsWith(start) && subject.endsWith(end),
+  )
+    ? subject.slice(1, -1).trim()
+    : subject;
+}
+
+function queryTerms(text: string, locale: Locale, hasPage: boolean) {
+  const query = text.toLowerCase();
   const topic = hasPage
     ? query.replace(
         /(?:本|当前|这[个篇]?)(?:页面?|文章|文档)|\b(?:current|this)\s+(?:page|article|document)\b/gu,
@@ -187,6 +208,7 @@ export function selectReferences(
   locale: Locale,
   slug?: string,
   terms: string[] = [],
+  requested?: string,
 ) {
   const current = docPathname(typeof slug === "string" ? slug.split("/") : []);
   const pages = new Map<string, Reference>();
@@ -235,7 +257,10 @@ export function selectReferences(
     const matched = terms.filter(
       (term) => occurrences(title, term) || occurrences(body, term),
     ).length;
-    const exact = title === (phrase || terms.join(" "));
+    // 同名页面按提问中的大小写排序，再截取前三篇。
+    const exact = requested
+      ? ref.title === requested.slice(0, 120)
+      : title === (phrase || terms.join(" "));
     // 单个概念只在清单里出现一次时，通常无法支撑回答。标题、小节或重复论述可以保留。
     const topic = phrase || (terms.length === 1 ? terms[0] : "");
     const substantive =
@@ -268,10 +293,17 @@ export async function retrieveDocs(
 ) {
   const locale = context?.locale === "en" ? "en" : "zh";
   try {
-    const terms = queryTerms(messages, locale, !!context?.slug);
+    const text = questionText(messages);
+    if (!text) return [];
+    const terms = queryTerms(text, locale, !!context?.slug);
     if (!terms.length) return [];
     const { search, titles } = indexFor(locale);
     const hits = await search(terms.join(" "));
+    for (const name of [text, requestedTitle(text)]) {
+      const matches = titles.get(name.toLowerCase());
+      if (!matches) continue;
+      return selectReferences(matches, locale, context?.slug, [], name);
+    }
     const exact =
       titles.get(terms.join(" ")) ?? titles.get(terms.join("")) ?? [];
     return selectReferences([...exact, ...hits], locale, context?.slug, terms);
