@@ -10,11 +10,25 @@
 4. 当前在线版本必须是新提交的祖先。主机克隆完整主线历史，在带 Git 的固定版本构建容器中生成文档时间和订阅源。每次用新目录，不复用 Next 缓存。运行镜像仅复制 standalone、静态资源和 public 文件，使用 node 用户。
 5. 先在随机本机端口检查版本、安全响应头、中英文页面、CSS 和匿名会话，再核验旧服务并重新检查第 1 至 3 项。切换后再从源站和官网复测。旧容器保留，切换采用同一回环端口，重启窗口可能暂时影响请求。
 
+## 主机维护窗口
+
+新版本开始构建前，以及预览通过并再次确认合并授权后，控制器用 [busctl](https://www.freedesktop.org/software/systemd/man/latest/busctl.html) 只读查询 [systemd-logind](https://www.freedesktop.org/software/systemd/man/latest/org.freedesktop.login1.html) 的 `ScheduledShutdown` 和 `PreparingForShutdown`。预留时间和 `ih-release.service` 的总超时一致，均为 60 分钟。判断基于 Unix 时间戳，避免把 UTC 当作本地时间。维护发生在一小时内、系统正在关机、时间未定或查询失败时，控制器保留在线版本并退出，不把候选版本写入失败名单。已暂停的版本仍需人工重试。若定时器原本已启用，下一轮会重新核验。也可以在维护结束后手工执行 `run`。
+
+可在发布账号下用下列命令确认当前状态，无需安排实际关机。
+
+```bash
+busctl --system --json=short --timeout=5s get-property \
+  org.freedesktop.login1 /org/freedesktop/login1 \
+  org.freedesktop.login1.Manager ScheduledShutdown PreparingForShutdown
+```
+
+主机维护不会阻止中断恢复或显式回滚。控制器不修改系统更新、不延后重启。检查之后临时发生的断电和关机仍可能中断切换，恢复记录和公网验收继续生效。单机重启期间的服务可用性需要另行保障。
+
 ## 安装前提
 
 仅适用于现有的无挂载、无附加运行密钥的 Next.js 前端容器。固定服务名 `involutionhell-frontend`，Caddy 上游 `127.0.0.1:3100`，站点 `https://involutionhell.com`。所有检查均不携带账号。若引入持久化、私有环境变量、外部工作进程或数据库迁移，先适配发布方案。控制程序不操作 DNS、反代、后端或数据库。
 
-主机使用 Linux、systemd、Docker Engine 和 BuildKit、Python 3.10+、Git、Bash、tar 以及 `/usr/bin/node` 或 `/usr/local/bin/node`（支持 fetch 的 Node.js 版本）。构建前至少保留 12 GiB 可用磁盘和 10 GiB 可用内存。构建容器最多使用 2.15 核心和 7950 MiB 内存，使用独立非 root 用户，Git 历史只读。Docker 套接字属于高权限管理入口，只向专用服务账号开放。切勿将 PR 工作区映射到宿主控制目录。
+主机使用 Linux、systemd（含 logind 和支持 JSON 的 busctl）、Docker Engine 和 BuildKit、Python 3.10+、Git、Bash、tar 以及 `/usr/bin/node` 或 `/usr/local/bin/node`（支持 fetch 的 Node.js 版本）。构建前至少保留 12 GiB 可用磁盘和 10 GiB 可用内存。构建容器最多使用 2.15 核心和 7950 MiB 内存，使用独立非 root 用户，Git 历史只读。Docker 套接字属于高权限管理入口，只向专用服务账号开放。切勿将 PR 工作区映射到宿主控制目录。
 
 ## 一次性安装
 
