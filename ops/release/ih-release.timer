@@ -1,0 +1,11 @@
+[Unit]
+Description=定期检查已获批准且通过主线检查的提交
+
+[Timer]
+OnBootSec=90s
+OnUnitInactiveSec=10min
+RandomizedDelaySec=20s
+Unit=ih-release.service
+
+[Install]
+WantedBy=timers.target
