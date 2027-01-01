@@ -4,6 +4,7 @@ import { useLayoutEffect, useMemo } from "react";
 import { useAuth } from "@/lib/use-auth";
 
 type AccountPath =
+  | "/api/charity-board"
   | "/api/community/links"
   | "/api/user-center/preferences"
   | "/api/user-center/identities"
@@ -27,7 +28,10 @@ export function bindAccountForm(
   async function request(path: AccountPath, init: RequestInit = {}) {
     if (!isCurrent()) return null;
     const headers = new Headers(init.headers);
-    headers.set("satoken", marker);
+    headers.set(
+      path === "/api/charity-board" ? "x-satoken" : "satoken",
+      marker,
+    );
     const response = await fetch(path, { ...init, headers, redirect: "error" });
     const body = await response.json().catch(() => null);
     if (!isCurrent()) return null;

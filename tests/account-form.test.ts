@@ -114,6 +114,8 @@ it("旧账号的偏好请求最后完成时不会覆盖新账号的表单", asyn
 });
 
 const actions = [
+  ["/api/charity-board", "GET"],
+  ["/api/charity-board", "POST"],
   [prefs, "PATCH"],
   ["/api/user-center/identities", "GET"],
   ["/api/user-center/identities/providers", "GET"],
