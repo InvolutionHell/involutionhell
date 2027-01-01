@@ -13,51 +13,16 @@ export const dynamic = "force-static";
 
 type DirNode = {
   name: string;
-  path: string; // relative to docs root
+  path: string; // 相对于文档根目录的路径
   children?: DirNode[];
 };
-
-type Diag = {
-  cwd: string;
-  node: string;
-  hasFs: boolean;
-  candidates: string[];
-  envHints: {
-    NEXT_RUNTIME: string | null;
-    NODE_ENV: string | null;
-  };
-};
-
-function hasFs() {
-  try {
-    return (
-      typeof fs.readdirSync === "function" &&
-      typeof fs.existsSync === "function"
-    );
-  } catch {
-    return false;
-  }
-}
-
-async function safeListDir(
-  dir: string,
-): Promise<{ entries: fs.Dirent[]; error?: string }> {
-  try {
-    const entries = await fs.promises.readdir(dir, { withFileTypes: true });
-    return { entries };
-  } catch (e) {
-    return { entries: [], error: String(e) };
-  }
-}
 
 async function buildTree(
   root: string,
   maxDepth = 2,
   rel = "",
 ): Promise<DirNode[]> {
-  const { entries, error } = await safeListDir(root);
-  if (error) throw new Error(`readdir failed at ${root}: ${error}`);
-
+  const entries = await fs.promises.readdir(root, { withFileTypes: true });
   const dirs = entries.filter((d) => d.isDirectory());
 
   // 并行处理所有子目录以提高 I/O 效率
@@ -86,85 +51,50 @@ async function buildTree(
   return nodes;
 }
 
+// 目录树会随构建静态发布。响应只包含相对目录和固定错误码。
+function failure(
+  reason:
+    | "fs-unavailable"
+    | "docs-root-not-found"
+    | "buildTree-failed"
+    | "unhandled",
+) {
+  return NextResponse.json({ ok: false, reason }, { status: 500 });
+}
+
 export async function GET() {
-  const cwd = process.cwd();
-  const candidates = [
-    path.join(cwd, "content", "docs"),
-    path.join(cwd, "app", "docs"),
-    path.join(cwd, "src", "app", "docs"),
-  ];
-
-  const diag: Diag = {
-    cwd,
-    node: process.version,
-    hasFs: hasFs(),
-    candidates,
-    envHints: {
-      NEXT_RUNTIME: process.env.NEXT_RUNTIME ?? null,
-      NODE_ENV: process.env.NODE_ENV ?? null,
-    },
-  };
-
   try {
-    if (!diag.hasFs) {
-      return NextResponse.json(
-        { ok: false, reason: "fs-unavailable", diag },
-        { status: 500 },
-      );
+    if (
+      typeof fs.promises?.access !== "function" ||
+      typeof fs.promises?.readdir !== "function"
+    ) {
+      return failure("fs-unavailable");
     }
-
-    // 异步并行检查所有候选路径是否存在
-    const candidateChecks = await Promise.all(
-      candidates.map(async (p) => {
+    const cwd = process.cwd();
+    const candidates = [
+      path.join(cwd, "content", "docs"),
+      path.join(cwd, "app", "docs"),
+      path.join(cwd, "src", "app", "docs"),
+    ];
+    const available = await Promise.all(
+      candidates.map(async (dir) => {
         try {
-          // 使用 access 检查路径是否可读
-          await fs.promises.access(p);
-          return { p, exists: true };
+          await fs.promises.access(dir);
+          return dir;
         } catch {
-          return { p, exists: false };
+          return null;
         }
       }),
     );
-    // 从检查结果中找到第一个存在的路径
-    const docsRoot = candidateChecks.find((c) => c.exists)?.p;
-
-    if (!docsRoot) {
-      return NextResponse.json(
-        {
-          ok: false,
-          reason: "docs-root-not-found",
-          diag: {
-            ...diag,
-            exists: Object.fromEntries(
-              candidateChecks.map((c) => [c.p, c.exists]),
-            ),
-          },
-        },
-        { status: 500 },
-      );
-    }
-
-    // try to list
+    const root = available.find((dir) => dir !== null);
+    if (!root) return failure("docs-root-not-found");
     try {
-      const tree = await buildTree(docsRoot, 2);
-      return NextResponse.json({ ok: true, docsRoot, tree, diag });
-    } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : String(e);
-      return NextResponse.json(
-        {
-          ok: false,
-          reason: "buildTree-failed",
-          error: msg,
-          diag: { ...diag, docsRoot },
-        },
-        { status: 500 },
-      );
+      const tree = await buildTree(root);
+      return NextResponse.json({ ok: true, tree });
+    } catch {
+      return failure("buildTree-failed");
     }
-  } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : String(err);
-    return NextResponse.json(
-      { ok: false, reason: "unhandled", error: msg, diag },
-      { status: 500 },
-    );
+  } catch {
+    return failure("unhandled");
   }
 }
