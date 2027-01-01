@@ -68,6 +68,10 @@ jobs:
           node scripts/check-doc-paths.mjs
           pnpm lint:images
 
+      - name: 验证公益看板联系人上限和并发写入
+        timeout-minutes: 3
+        run: pnpm exec tsx scripts/verify-charity-storage.ts
+
       - name: 运行回归测试
         run: pnpm test --maxWorkers=2
 

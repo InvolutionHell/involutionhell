@@ -27,9 +27,14 @@ export const milestoneSchema = z.object({
   updatedAt: z.string().datetime(),
 });
 export type Milestone = z.infer<typeof milestoneSchema>;
+export const CONTACT_LIMIT = 300;
+
 export const snapshotSchema = z.object({
   asOf: z.string().datetime(),
-  contacts: z.array(contactSchema).max(300),
-  milestones: z.array(milestoneSchema).length(5),
+  contacts: z.array(contactSchema).max(CONTACT_LIMIT),
+  milestones: z
+    .array(milestoneSchema)
+    .length(5)
+    .refine((rows) => new Set(rows.map((row) => row.id)).size === 5),
 });
 export type Snapshot = z.infer<typeof snapshotSchema>;

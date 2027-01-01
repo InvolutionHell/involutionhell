@@ -504,7 +504,10 @@ function BoardView({
                     className={styles.action}
                     disabled={busy}
                     type="button"
-                    onClick={() => setEditing(null)}
+                    onClick={() => {
+                      setEditing(null);
+                      setError("");
+                    }}
                   >
                     {t("取消", "Cancel")}
                   </button>

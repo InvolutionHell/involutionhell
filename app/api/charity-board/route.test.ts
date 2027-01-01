@@ -5,11 +5,25 @@ import { bindAccountForm } from "@/lib/account-form";
 import { sessionMarker } from "@/lib/browser-session-server";
 import { proxy } from "@/proxy";
 import { GET, POST } from "./route";
-const { hash } = vi.hoisted(() => ({
+const { hash, connect } = vi.hoisted(() => ({
+  connect: vi.fn(),
   hash: new Map<string, Record<string, unknown>>(),
 }));
 vi.mock("@upstash/redis", () => ({
   Redis: class {
+    constructor(options: unknown) {
+      connect(options);
+    }
+    async eval(
+      _script: string,
+      [key]: string[],
+      [id, value, limit, ...seedIds]: [string, string, number, ...string[]],
+    ) {
+      const fields = hash.get(key) ?? {};
+      const ids = new Set([...Object.keys(fields), ...seedIds]);
+      if (!ids.has(id) && ids.size >= limit) return 0;
+      return this.hset(key, { [id]: value });
+    }
     async hgetall(key: string) {
       return hash.get(key) ?? {};
     }
@@ -51,6 +65,7 @@ const authenticate = vi.fn(async (token: string | null) => {
   if (![owner, member, outsider, disabled].includes(token ?? ""))
     return new Response(null, { status: 401 });
   return Response.json({
+    success: true,
     data: {
       id: 42,
       username: "fixture",
@@ -109,6 +124,7 @@ function request(token: string | null, body?: unknown, source?: string | null) {
 
 beforeEach(() => {
   hash.clear();
+  connect.mockClear();
   authenticate.mockClear();
   vi.stubEnv("CHARITY_OWNER_GITHUB_ID", "100");
   vi.stubEnv("CHARITY_MEMBER_GITHUB_IDS", "200");
@@ -245,6 +261,58 @@ describe("项目成员看板", () => {
     },
   );
 
+  it("登录接口未明确返回成功时不向存储请求私有记录", async () => {
+    for (const success of [false, undefined]) {
+      authenticate.mockResolvedValueOnce(
+        Response.json({ success, data: { githubId: 100, enabled: true } }),
+      );
+      const result = await request(owner);
+      expect(result.status).toBe(401);
+      expect(await result.text()).not.toContain(contact.name);
+    }
+    expect(connect).not.toHaveBeenCalled();
+  });
+
+  it("两套不完整的存储配置不能拼接成一个客户端", async () => {
+    vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", undefined);
+    vi.stubEnv("KV_REST_API_TOKEN", "only-for-second");
+    for (const change of [undefined, contact, milestone]) {
+      expect((await request(owner, change)).status).toBe(503);
+    }
+    expect(connect).not.toHaveBeenCalled();
+    expect(hash.size).toBe(0);
+    vi.stubEnv("KV_REST_API_URL", " https://second.example.test ");
+    expect((await request(owner)).status).toBe(200);
+    expect(connect).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: "https://second.example.test",
+        token: "only-for-second",
+      }),
+    );
+  });
+
+  it("并发新增联系人不能超过快照上限，满额后仍能修改原有记录", async () => {
+    const row = (i: number) => ({
+      ...contact,
+      id: "cafebabe-1234-4123-8123-" + String(i).padStart(12, "0"),
+    });
+    const contacts = Array.from({ length: 299 }, (_, i) => row(i));
+    vi.stubEnv("CHARITY_BOARD_SEED", JSON.stringify({ ...seed, contacts }));
+    const writes = await Promise.all([
+      request(owner, row(299)),
+      request(owner, row(300)),
+    ]);
+    expect(writes.map((v) => v.status).sort()).toEqual([200, 409]);
+    const changed = { ...row(0), note: "更新" };
+    expect((await request(owner, changed)).status).toBe(200);
+    expect((await request(owner, row(301))).status).toBe(409);
+    const result = await request(member);
+    expect(result.status).toBe(200);
+    const { snapshot } = await result.json();
+    expect(snapshot.contacts).toHaveLength(300);
+    expect(snapshot.contacts[0].note).toBe("更新");
+  });
+
   it("登录服务返回拒绝状态时，即使携带身份信息也不可写", async () => {
     authenticate.mockResolvedValueOnce(
       Response.json({ code: 401, data: { githubId: 100, enabled: true } }),
@@ -266,6 +334,56 @@ describe("项目成员看板", () => {
       body,
     });
     expect(result.status).toBe(status);
+    expect(hash.size).toBe(0);
+  });
+
+  it("同一秒内带毫秒的更新晚于整秒，更新时间应按实际时间比较", async () => {
+    const exact = stamp.replace(".000Z", "Z");
+    vi.stubEnv(
+      "CHARITY_BOARD_SEED",
+      JSON.stringify({
+        ...seed,
+        asOf: exact,
+        contacts: [{ ...contact, updatedAt: stamp.replace(".000Z", ".500Z") }],
+      }),
+    );
+    const result = await request(member);
+    expect((await result.json()).snapshot.asOf).toBe(
+      stamp.replace(".000Z", ".500Z"),
+    );
+  });
+
+  it("登录服务故障时停止访问存储且不返回私有记录", async () => {
+    authenticate.mockResolvedValueOnce(new Response(null, { status: 500 }));
+    const result = await request(owner, contact);
+    expect(result.status).toBe(503);
+    expect(await result.text()).not.toContain(contact.name);
+    expect(connect).not.toHaveBeenCalled();
+  });
+
+  it("多字节文本按表单长度校验，超长正文和无效字段均拒绝写入", async () => {
+    expect((await request(owner, { ...contact, name: "  " })).status).toBe(400);
+    expect(
+      (await request(owner, { ...contact, note: "中".repeat(5001) })).status,
+    ).toBe(413);
+    expect(
+      (await request(owner, { ...contact, note: "文".repeat(25000) })).status,
+    ).toBe(413);
+    expect(hash.size).toBe(0);
+    expect(
+      (await request(owner, { ...contact, note: "文".repeat(500) })).status,
+    ).toBe(200);
+  });
+
+  it("重复的里程碑不算完整快照", async () => {
+    vi.stubEnv(
+      "CHARITY_BOARD_SEED",
+      JSON.stringify({
+        ...seed,
+        milestones: Array(5).fill(seed.milestones[0]),
+      }),
+    );
+    expect((await request(owner, milestone)).status).toBe(503);
     expect(hash.size).toBe(0);
   });
 
