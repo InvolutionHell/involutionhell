@@ -31,6 +31,8 @@ describe("浏览器按需加载监控", () => {
     "https://sentry.invalid/42",
     publicDsn + "?state=example",
     publicDsn + "#example",
+    publicDsn + "/?",
+    publicDsn + "/#",
   ])("公开地址缺失或无效时不回退到私有配置（%#）", async (dsn) => {
     vi.stubEnv("NEXT_PUBLIC_SENTRY_DSN", dsn);
     const client = await import("../instrumentation-client");
@@ -38,6 +40,16 @@ describe("浏览器按需加载监控", () => {
     client.onRouterTransitionStart("/zh", "push");
     expect(sdk.init).not.toHaveBeenCalled();
     expect(sdk.captureRouterTransitionStart).not.toHaveBeenCalled();
+  });
+
+  it("自托管地址去掉项目号后多余的斜杠，保留子路径和端口", async () => {
+    const url = "https://key@alerts.example.invalid:8443/team/42";
+    vi.stubEnv("NEXT_PUBLIC_SENTRY_DSN", " " + url + "/ ");
+    await import("../instrumentation-client");
+    await vi.dynamicImportSettled();
+    expect(sdk.init).toHaveBeenCalledWith(
+      expect.objectContaining({ dsn: url }),
+    );
   });
 
   it("开发环境不启动监控", async () => {
@@ -87,6 +99,15 @@ describe.each([
   ["服务端", () => import("../sentry.server.config")],
   ["边缘端", () => import("../sentry.edge.config")],
 ] as const)("%s 的监控", (_name, load) => {
+  it("回退到公开地址时移除项目编号后的斜杠", async () => {
+    vi.stubEnv("SENTRY_DSN", undefined);
+    vi.stubEnv("NEXT_PUBLIC_SENTRY_DSN", publicDsn + "/");
+    await load();
+    expect(sdk.init).toHaveBeenCalledWith(
+      expect.objectContaining({ dsn: publicDsn, enabled: true }),
+    );
+  });
+
   it.each([
     [serverDsn, serverDsn, true],
     [undefined, publicDsn, true],

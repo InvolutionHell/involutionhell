@@ -14,9 +14,11 @@
  * beforeSend：过滤敏感请求头（issue #302 P1-2），与 client config 同款。
  */
 import * as Sentry from "@sentry/nextjs";
+import { publicSentryDsn } from "@/lib/sentry-public-dsn";
 import { sanitizeTelemetry } from "@/lib/telemetry-privacy";
 
-const dsn = process.env.SENTRY_DSN ?? process.env.NEXT_PUBLIC_SENTRY_DSN;
+const dsn =
+  process.env.SENTRY_DSN ?? publicSentryDsn(process.env.NEXT_PUBLIC_SENTRY_DSN);
 
 Sentry.init({
   dsn,
