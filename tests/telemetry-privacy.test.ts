@@ -1,6 +1,6 @@
 import type { Event } from "@sentry/nextjs";
 import { describe, expect, it } from "vitest";
-import { sanitizeTelemetry } from "@/lib/telemetry-privacy";
+import { sanitizeSpeedVital, sanitizeTelemetry } from "@/lib/telemetry-privacy";
 
 const sensitive = "EXAMPLE_PRIVATE_VALUE";
 
@@ -185,5 +185,36 @@ describe("监控脱敏", () => {
       dynamicSamplingContext: sample,
     });
     expect(JSON.stringify(clean)).not.toContain(sensitive);
+  });
+});
+
+describe("性能指标", () => {
+  const origin = "https://example.test";
+  it.each([
+    "/login",
+    "/zh/settings",
+    "/en/sso/authorize?code=example",
+    "/zh/admin/users",
+    "https://other.invalid/docs",
+    "https://user:pass@example.test/",
+    "http://[",
+  ])("拒绝敏感或无法确认来源的事件 %s", (url) => {
+    expect(sanitizeSpeedVital({ type: "vital", url }, origin)).toBeNull();
+  });
+
+  it("只保留同源脱敏路径，不沿用原始路由、动态参数、查询或片段", () => {
+    const result = sanitizeSpeedVital(
+      {
+        type: "vital",
+        url: origin + "/en/u/secret?code=private#token=value",
+        route: "/en/u/secret",
+      },
+      origin,
+    );
+    expect(result).toEqual({
+      type: "vital",
+      url: origin + "/en/u/[username]",
+      route: "/en/u/[username]",
+    });
   });
 });

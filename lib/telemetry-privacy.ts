@@ -34,6 +34,31 @@ function route(value: unknown) {
   return method + origin.replace(/\/\/.*@/, "//") + segments.join("/");
 }
 
+// 性能脚本可能跨站内导航存活。发送时再次校验来源和页面，复用路由脱敏规则。
+export function sanitizeSpeedVital(
+  data: { type: "vital"; url: string; route?: string },
+  origin: string,
+) {
+  let url: URL;
+  try {
+    url = new URL(data.url, origin);
+  } catch {
+    return null;
+  }
+  if (
+    url.origin !== origin ||
+    url.username ||
+    url.password ||
+    /^(?:\/(?:zh|en))?\/(?:login|sso|settings|admin)(?:\/|$)/i.test(
+      url.pathname,
+    )
+  )
+    return null;
+  const path = route(url.pathname);
+  if (!path) return null;
+  return { type: data.type, url: origin + path, route: path };
+}
+
 // 堆栈和源码映射统一只留脚本文件名，去除本机用户目录、来源和查询参数。
 function scriptName(value?: string) {
   const name = value?.split(/[?#]/, 1)[0].split(/[/\\]/).pop();

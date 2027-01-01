@@ -84,6 +84,11 @@ try {
       const req = route.request();
       const url = new URL(req.url());
       if (url.origin === origin) {
+        // 自托管站点没有 Vercel 采集端点，任何页面都不应请求其脚本或发送指标。
+        if (url.pathname.startsWith("/_vercel/speed-insights/")) {
+          errors.push("自托管页面请求了 Vercel 性能采集");
+          return route.abort("blockedbyclient");
+        }
         // 打开助手会主动请求欢迎问题。拦截它，避免消耗同一进程内的限流测试额度。
         if (url.pathname === "/api/suggestions")
           return route.fulfill({ json: { questions: [] } });
@@ -166,6 +171,16 @@ try {
         const { loaded, executed } = window.policyCheck;
         return loaded && executed.ga >= minimum && executed.umami >= minimum;
       }, expected);
+      // 先检查同步插入的节点，避免敏感页的脚本仍在排队时误判为零次请求。
+      assert.equal(
+        await page.locator("script#ih-ga, script#ih-umami").count(),
+        expected * 2,
+      );
+      assert.equal(
+        await page.locator('script[src*="/_vercel/speed-insights/"]').count(),
+        0,
+        "自托管构建加载了 Vercel 性能脚本",
+      );
       assert.deepEqual(await page.evaluate(() => window.policyCheck.executed), {
         ga: expected,
         umami: expected,

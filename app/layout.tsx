@@ -1,10 +1,9 @@
 // app/layout.tsx
 import type { Metadata } from "next";
 import localFont from "next/font/local";
-import Script from "next/script";
 import "./globals.css";
 import "katex/dist/katex.min.css";
-import { SpeedInsights } from "@vercel/speed-insights/next";
+import { SiteAnalytics } from "@/app/components/SiteAnalytics";
 
 const geistSans = localFont({
   src: "./fonts/GeistVF.woff",
@@ -250,10 +249,8 @@ export default function RootLayout({
         {children}
         {/* 只在生产构建中延迟加载，先检查当前页面，再接入统计服务。 */}
         {process.env.NODE_ENV === "production" && (
-          <Script src="/site-analytics.js" strategy="lazyOnload" />
+          <SiteAnalytics vercel={process.env.VERCEL === "1"} />
         )}
-        {/* 性能分析 */}
-        <SpeedInsights />
       </body>
     </html>
   );
