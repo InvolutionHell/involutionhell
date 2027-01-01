@@ -12,6 +12,7 @@ import { submitShareDraft, useShareDraft } from "@/lib/share-draft";
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
+import { useSensitivePath } from "@/app/components/SensitiveLink";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -19,6 +20,7 @@ import { Label } from "@/components/ui/label";
 export default function SubmitPage() {
   const t = useTranslations("feed.submit");
   const router = useRouter();
+  const login = useSensitivePath("/login");
 
   const { user, status, form, draft, blocked, update } = useShareDraft();
   const { url, recommendation } = draft;
@@ -31,9 +33,9 @@ export default function SubmitPage() {
    */
   useEffect(() => {
     if (!blocked && status === "unauthenticated") {
-      router.replace("/login?next=/feed/submit");
+      window.location.replace(`${login}?next=/feed/submit`);
     }
-  }, [blocked, status, router]);
+  }, [blocked, status, login]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();

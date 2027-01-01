@@ -158,6 +158,9 @@ try {
       assert.equal(response?.status(), 200);
       assert.equal(response.headers()["x-ih-revision"], revision);
       assert.ok(response.headers()["content-security-policy-report-only"]);
+      await checkAnalytics(expected);
+    }
+    async function checkAnalytics(expected) {
       // 每次整页导航重置执行计数。请求总数跨页累计，避免漏掉上一页迟到的请求。
       await page.waitForFunction((minimum) => {
         const { loaded, executed } = window.policyCheck;
@@ -209,15 +212,60 @@ try {
     assert.equal(await failed.locator("img").count(), 0);
     assert.equal(await failed.getAttribute("href"), links[1].url);
     assert.ok(coverRequests > 0);
-    assert.deepEqual(requests, {
-      ga: expectedRequests,
-      umami: expectedRequests,
+
+    // 仅在当前页面模拟会话和只读设置，不使用凭据。通过真实菜单从公开页进入设置。
+    await page.route(origin + "/api/browser-session", (route) => {
+      const req = route.request();
+      if (req.method() !== "POST" || req.postDataJSON()?.action !== "current")
+        return route.fulfill({ status: 403 });
+      return route.fulfill({
+        json: {
+          marker: "ih1." + "a".repeat(64),
+          user: {
+            id: 17,
+            username: "local-ui",
+            enabled: true,
+            roles: ["user"],
+          },
+        },
+      });
     });
+    await page.route(origin + "/api/user-center/**", (route) => {
+      const req = route.request();
+      if (req.method() !== "GET") return route.fulfill({ status: 403 });
+      return route.fulfill({
+        json: {
+          success: true,
+          data: req.url().endsWith("/preferences") ? {} : [],
+        },
+      });
+    });
+    await go("/privacy", 1);
+    await page.evaluate(() => {
+      window.policyCheck.fromPublic = true;
+    });
+    const menu = page.locator('summary[aria-label="Account menu"]').first();
+    await menu.click();
+    await page
+      .locator('a[data-umami-event="user_menu_settings_click"]')
+      .first()
+      .click();
+    await page.waitForURL(origin + "/" + lang + "/settings");
+    await page
+      .getByRole("heading", { name: "Settings", exact: true })
+      .waitFor();
+    await menu.waitFor();
+    assert.equal(
+      await page.evaluate(() => window.policyCheck.fromPublic),
+      undefined,
+      "设置页沿用了公开页文档",
+    );
+    await checkAnalytics(0);
     assert.deepEqual(errors, []);
     await ctx.close();
     console.log(
       lang +
-        " 敏感入口不加载统计，公开页 GA、Umami 各请求和执行一次，文档助手、CSP 动态执行和封面回退验证通过。",
+        " 敏感入口及菜单进入的设置页无统计，公开页 GA、Umami 各请求和执行一次，文档助手、CSP 动态执行和封面回退验证通过。",
     );
   }
 } finally {

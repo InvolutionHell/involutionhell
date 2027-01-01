@@ -4,6 +4,7 @@ import Image from "next/image";
 import type { Metadata } from "next";
 import leaderboard from "@/generated/site-leaderboard.json";
 import { Header } from "@/app/components/Header";
+import { SensitiveLink } from "@/app/components/SensitiveLink";
 import { Footer } from "@/app/components/Footer";
 import { ProfileCard } from "./ProfileCard";
 import { EditLinkIfOwner } from "./EditLinkIfOwner";
@@ -337,12 +338,12 @@ async function UnregisteredContributor({ row }: { row: LeaderboardRow }) {
                 >
                   GITHUB →
                 </a>
-                <Link
+                <SensitiveLink
                   href="/login"
                   className="inline-flex items-center gap-1 font-mono text-xs uppercase tracking-widest text-[var(--foreground)]/70 hover:text-[#CC0000] transition-colors"
                 >
                   {t("unregistered.cta")}
-                </Link>
+                </SensitiveLink>
               </div>
             </div>
           </div>
@@ -480,7 +481,6 @@ export default async function UserProfilePage({ params }: Param) {
     <>
       <script
         type="application/ld+json"
-        // eslint-disable-next-line react/no-danger
         dangerouslySetInnerHTML={{ __html: safeJsonLdString(personJsonLd) }}
       />
       <Header />

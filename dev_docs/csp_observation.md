@@ -32,6 +32,10 @@ IH_EXPECTED_REVISION="$(git rev-parse HEAD)" node scripts/verify-security-header
 
 ## 浏览器本地复现
 
+GA 和 Umami 只在文档初始化时判断是否加载。同一文档内改变路径或查询参数不会卸载已执行的脚本，因此从公开页进入登录、管理和设置页须整页导航。新增敏感入口时也要核对这一点。
+
+P0 CI 的 `scripts/verify-client-policy.mjs` 在本地模拟会话和统计脚本。除直接访问敏感页外，还会在中英文公开页确认两个脚本各请求并执行一次，再通过账号菜单进入设置，检查新文档没有继承统计脚本，也没有发起新的统计脚本请求。此检查不验证线上第三方服务。
+
 在支持 [ReportingObserver](https://developer.mozilla.org/en-US/docs/Web/API/CSPViolationReport) 的浏览器打开本地 `/zh/feed`。确认文档响应含上述只报告策略，在开发者工具中运行以下本地检查。纯文本测试帧不请求外部资源。
 
 ```js
