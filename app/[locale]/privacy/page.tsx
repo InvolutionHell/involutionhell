@@ -7,7 +7,7 @@ import { Footer } from "@/app/components/Footer";
 import { routing } from "@/i18n/routing";
 
 const CONTACT_EMAIL = "longsizhuo@gmail.com";
-const LAST_UPDATED = "2026-10-19";
+const LAST_UPDATED = "2027-01-01";
 
 type Section = { heading: string; items: string[] };
 
@@ -26,7 +26,7 @@ const CONTENT: Record<
         items: [
           "账号信息：通过 GitHub、Discord 或 Google 登录时，我们从对应平台获取你的平台用户 ID、用户名或显示名、邮箱地址和头像链接，用于创建和识别你的账号。我们不会获取你在这些平台上的密码。",
           "你主动提交的内容：例如文档贡献、分享链接、关注关系和个人偏好设置。",
-          "使用数据：本站使用 Google Analytics、自部署的 Umami 统计和站内事件埋点了解页面访问情况；登录状态下的站内埋点会关联到你的账号。",
+          "使用数据：本站使用 Google Analytics、自部署的 Umami 统计和站内事件埋点了解页面访问情况。登录后，站内埋点会关联你的账号，自部署的 Umami 可能收到你的站内用户编号。",
           "错误日志：本站使用 Sentry 收集前端和服务端的错误信息，用于排查故障。",
         ],
       },
@@ -62,7 +62,7 @@ const CONTENT: Record<
       {
         heading: "Cookie 与本地存储",
         items: [
-          "登录后，本站会在浏览器本地存储和 involutionhell.com 域名的 Cookie 中保存登录凭证，用于保持登录状态。",
+          "登录后，本站将会话凭证保存在 HttpOnly Cookie 中，页面脚本无法读取该 Cookie。浏览器本地存储中的会话标记用于同步登录状态，单凭该标记无法登录。",
           "统计服务可能会设置自己的 Cookie。你可以在浏览器设置中清除或屏蔽它们，清除后需要重新登录。",
         ],
       },
@@ -90,7 +90,7 @@ const CONTENT: Record<
         items: [
           "Account information: when you sign in with GitHub, Discord or Google, we receive your user ID on that platform, username or display name, email address and avatar URL, and use them to create and identify your account. We never receive your password for those platforms.",
           "Content you submit, such as documentation contributions, shared links, follows and preference settings.",
-          "Usage data: the site uses Google Analytics, a self-hosted Umami instance and first-party event tracking to understand page visits. First-party events are linked to your account while you are signed in.",
+          "Usage data: the site uses Google Analytics, a self-hosted Umami instance and first-party event tracking to understand page visits. While you are signed in, first-party events are linked to your account and our Umami instance may receive your site user ID.",
           "Error logs: the site uses Sentry to collect client and server errors for debugging.",
         ],
       },
@@ -126,7 +126,7 @@ const CONTENT: Record<
       {
         heading: "Cookies and local storage",
         items: [
-          "After you sign in, the site stores a session token in your browser's local storage and in a cookie on the involutionhell.com domain to keep you signed in.",
+          "After you sign in, your session credential is stored in an HttpOnly cookie that page scripts cannot read. A marker in local storage helps sync your sign-in state across tabs. The marker alone cannot sign you in.",
           "Analytics services may set their own cookies. You can clear or block them in your browser settings; you will need to sign in again afterwards.",
         ],
       },

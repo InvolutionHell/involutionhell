@@ -22,16 +22,17 @@
 
 import { submitShareDraft, useShareDraft } from "@/lib/share-draft";
 import { useEffect, useState, Suspense } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
+import { useSensitivePath } from "@/app/components/SensitiveLink";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Link2, CheckCircle2 } from "lucide-react";
 
 // 内层组件：读 searchParams 需要 Suspense 边界（Next 15+ 要求）
 function ShareInner() {
-  const router = useRouter();
+  const login = useSensitivePath("/login");
   const searchParams = useSearchParams();
   const t = useTranslations("feed.submit");
 
@@ -56,8 +57,8 @@ function ShareInner() {
     if (prefillUrl) currentQs.set("url", prefillUrl);
     if (prefillText) currentQs.set("text", prefillText);
     const back = `/share${currentQs.toString() ? "?" + currentQs.toString() : ""}`;
-    router.replace(`/login?next=${encodeURIComponent(back)}`);
-  }, [blocked, status, router, prefillUrl, prefillText]);
+    window.location.replace(`${login}?next=${encodeURIComponent(back)}`);
+  }, [blocked, status, login, prefillUrl, prefillText]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();

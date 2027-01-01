@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useTranslations } from "next-intl";
+import { SensitiveLink } from "@/app/components/SensitiveLink";
 import {
   Avatar,
   AvatarFallback,
@@ -74,13 +75,13 @@ export function UserMenu({ user, provider, logout }: UserMenuProps) {
         )}
 
         {/* 设置入口：登录用户均可见，指向 /settings 偏好页 */}
-        <Link
+        <SensitiveLink
           href="/settings"
           className="block px-4 py-2 text-sm text-neutral-900 dark:text-neutral-100 transition hover:bg-neutral-100 dark:hover:bg-neutral-800"
           data-umami-event="user_menu_settings_click"
         >
           {t("settings")}
-        </Link>
+        </SensitiveLink>
 
         {provider === "github" ? (
           <a

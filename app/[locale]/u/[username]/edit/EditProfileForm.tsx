@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { UserView } from "@/lib/use-auth";
 import { useTranslations } from "next-intl";
+import { SensitiveLink } from "@/app/components/SensitiveLink";
 
 interface LinkItem {
   label: string;
@@ -111,12 +112,12 @@ export function EditProfileForm({ targetIdentifier }: Props) {
     return (
       <div className="border border-[var(--foreground)] p-8">
         <p className="font-mono text-sm mb-4">{t("auth.required")}</p>
-        <Link
+        <SensitiveLink
           href="/login"
           className="inline-block font-mono text-xs uppercase tracking-widest px-4 py-2 border border-[var(--foreground)] hover:bg-[var(--foreground)] hover:text-[var(--background)] transition-colors"
         >
           {t("auth.signIn")}
-        </Link>
+        </SensitiveLink>
       </div>
     );
   }

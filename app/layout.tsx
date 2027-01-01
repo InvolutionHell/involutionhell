@@ -1,10 +1,9 @@
 // app/layout.tsx
 import type { Metadata } from "next";
 import localFont from "next/font/local";
-import Script from "next/script";
 import "./globals.css";
 import "katex/dist/katex.min.css";
-import { SpeedInsights } from "@vercel/speed-insights/next";
+import { SiteAnalytics } from "@/app/components/SiteAnalytics";
 
 const geistSans = localFont({
   src: "./fonts/GeistVF.woff",
@@ -140,7 +139,7 @@ export const metadata: Metadata = {
  *     在 client 端会按当前 locale 改 documentElement.lang）
  *   - 全站 metadata（fonts / icons / OpenGraph 等不依赖 locale）
  *   - 全站 inline scripts（theme 防闪屏、structured data、preconnect）
- *   - 全站 analytics（GA / Umami / Vercel Speed Insights）
+ *   - 公开入口统计（GA / Umami）与性能分析
  *   - 这些都 locale-agnostic，root layout 静态渲染零依赖。
  */
 export default function RootLayout({
@@ -187,9 +186,7 @@ export default function RootLayout({
             `,
           }}
         />
-        {/* 预连接：缩短关键请求链 */}
-        <link rel="preconnect" href="https://www.google-analytics.com" />
-        {/* Preload the decorative sky texture so the LCP background image is discovered immediately */}
+        {/* 预加载天空背景，让浏览器能尽早发现首屏图片。 */}
         <link
           rel="preload"
           href="/cloud_2.png"
@@ -250,32 +247,10 @@ export default function RootLayout({
       >
         <div className="site-bg site-bg--stars" aria-hidden />
         {children}
-        {/* 谷歌分析 / Umami：仅 production 加载，避免 dev 环境污染数据
-            （之前 GA Referral 看到 localhost:3010 就是 next dev 在打 prod 同一个 G-ID） */}
+        {/* 只在生产构建中延迟加载，先检查当前页面，再接入统计服务。 */}
         {process.env.NODE_ENV === "production" && (
-          <>
-            <Script
-              src="https://www.googletagmanager.com/gtag/js?id=G-ED4GVN8YVW"
-              strategy="lazyOnload"
-            />
-            <Script id="gtag-init" strategy="lazyOnload">
-              {`
-                window.dataLayer = window.dataLayer || [];
-                function gtag(){dataLayer.push(arguments);}
-                gtag('js', new Date());
-                gtag('config', 'G-ED4GVN8YVW');
-              `}
-            </Script>
-            <Script
-              defer
-              src="https://umami.involutionhell.com/script.js"
-              data-website-id="f3aeb896-50b7-4a5d-b37c-270550678c63"
-              strategy="lazyOnload"
-            />
-          </>
+          <SiteAnalytics vercel={process.env.VERCEL === "1"} />
         )}
-        {/* 性能分析 */}
-        <SpeedInsights />
       </body>
     </html>
   );

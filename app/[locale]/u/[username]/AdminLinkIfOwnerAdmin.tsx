@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { SensitiveLink } from "@/app/components/SensitiveLink";
 import { useAuth } from "@/lib/use-auth";
 
 /**
@@ -35,12 +35,12 @@ export function AdminLinkIfOwnerAdmin({ ownerGithubId, ownerUsername }: Props) {
   if (!isAdmin) return null;
 
   return (
-    <Link
+    <SensitiveLink
       href="/admin"
       className="font-mono text-[11px] uppercase tracking-widest px-2 py-1 border border-[#CC0000] text-[#CC0000] hover:bg-[#CC0000] hover:text-white transition-colors font-bold"
       data-umami-event="profile_admin_click"
     >
       管理员界面
-    </Link>
+    </SensitiveLink>
   );
 }

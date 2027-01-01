@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { FeedCover } from "./FeedCover";
+import { sanitizeMediaUrl } from "@/lib/url-safety";
 import type { PostSummaryView } from "@/app/types/post";
 import { Badge } from "@/components/ui/badge";
 
@@ -19,20 +21,14 @@ function formatDate(iso: string): string {
  * 点击整卡跳转到 /u/{authorUsername}/posts/{slug}。
  */
 export function PostCard({ post, showAuthor = false }: PostCardProps) {
+  const cover = sanitizeMediaUrl(post.coverUrl);
   const href = `/u/${post.authorUsername}/posts/${post.slug}`;
 
   return (
     <li className="relative border border-[var(--foreground)] hover:border-[#CC0000] transition-colors group">
       <Link href={href} className="block flex flex-col h-full">
         {/* 封面图：有 coverUrl 时展示 16:9，无则跳过不留空白 */}
-        {post.coverUrl && (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={post.coverUrl}
-            alt={post.title}
-            className="w-full aspect-[16/9] object-cover border-b border-[var(--foreground)]"
-          />
-        )}
+        {cover && <FeedCover key={cover} src={cover} alt={post.title} />}
 
         {/* 卡片内容区 */}
         <div className="p-4 flex flex-col gap-2 flex-1">

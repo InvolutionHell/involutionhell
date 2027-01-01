@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { useSensitivePath } from "@/app/components/SensitiveLink";
 import { useAuth } from "@/lib/use-auth";
 import { useEditorStore } from "@/lib/editor-store";
 import { EditorPageClient } from "./EditorPageClient";
@@ -12,18 +12,18 @@ import { EditorPageClient } from "./EditorPageClient";
  */
 export default function EditorPage() {
   const { user, status } = useAuth();
-  const router = useRouter();
+  const login = useSensitivePath("/login");
   const ownerId = useEditorStore((state) => state.ownerId);
 
   useEffect(() => {
     // 状态确认后，未登录则跳转到登录页
     if (status === "unauthenticated") {
       if (ownerId !== null) useEditorStore.getState().reset();
-      router.replace("/login?callbackUrl=/editor");
+      window.location.replace(`${login}?callbackUrl=/editor`);
     } else if (user && user.id !== ownerId) {
       useEditorStore.getState().reset(user.id);
     }
-  }, [status, router, user, ownerId]);
+  }, [status, login, user, ownerId]);
 
   // 加载中显示骨架占位
   if (status === "loading" || (user && user.id !== ownerId)) {

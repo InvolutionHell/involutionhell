@@ -13,7 +13,7 @@
 
 import { getSessionMarker } from "@/lib/browser-session";
 import { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useSensitivePath } from "@/app/components/SensitiveLink";
 import { useAuth } from "@/lib/use-auth";
 
 interface Props {
@@ -34,7 +34,7 @@ export function InterestButton({
   initialInterested,
 }: Props) {
   const { status } = useAuth();
-  const router = useRouter();
+  const login = useSensitivePath("/login");
   const [count, setCount] = useState(initialCount);
   const [interested, setInterested] = useState(initialInterested);
   const [loading, setLoading] = useState(false);
@@ -61,7 +61,7 @@ export function InterestButton({
     return (
       <button
         type="button"
-        onClick={() => router.push("/login")}
+        onClick={() => window.location.assign(login)}
         className="font-mono text-xs uppercase tracking-widest px-4 py-2 border border-[var(--foreground)] hover:bg-[var(--foreground)] hover:text-[var(--background)] transition-colors"
       >
         登录后标记感兴趣 · {count}
