@@ -1,7 +1,4 @@
-// app/api/indexnow/route.ts
-// Next.js App Router API route for IndexNow push (Serverless friendly)
-
-export const runtime = "edge"; // 也可用 "nodejs"，两者都能 fetch
+// IndexNow 推送接口，使用 Next.js 默认的 Node.js 运行时。
 
 type Payload = {
   url?: string;
@@ -25,30 +22,21 @@ function bad(msg: string, status = 400) {
   });
 }
 
-function ok(data: unknown) {
-  return new Response(
-    JSON.stringify({ ok: true, ...((data as object) ?? {}) }),
-    {
-      status: 200,
-      headers: { "content-type": "application/json; charset=utf-8" },
-    },
-  );
-}
-
-function dedupeValidHttps(urls: (string | undefined)[]) {
-  const s = new Set<string>();
-  for (const u of urls) {
-    if (!u) continue;
+function submissionUrls(values: unknown[]) {
+  const urls = new Set<string>();
+  for (const value of values) {
+    if (value === undefined) continue;
+    if (typeof value !== "string") return [];
     try {
-      const url = new URL(u);
-      if (url.protocol === "https:" || url.protocol === "http:") {
-        s.add(url.toString());
-      }
+      const url = new URL(value);
+      if (url.protocol !== "https:" && url.protocol !== "http:") return [];
+      urls.add(url.href);
     } catch {
-      console.error("Invalid URL:", u);
+      // 清单中有无效地址时整批拒绝，不记录可能带有查询参数的原文。
+      return [];
     }
   }
-  return [...s];
+  return [...urls];
 }
 
 function getDefaultHostFromReq(req: Request) {
@@ -77,31 +65,49 @@ function endpointFor(engine?: Payload["engine"]) {
 
 async function pushToIndexNow({
   host,
-  key,
   urlList,
   engine,
+  includeHost,
 }: {
   host: string;
-  key: string;
   urlList: string[];
   engine?: Payload["engine"];
+  includeHost: boolean;
 }) {
-  const keyLocation = `https://${host}/${key}.txt`;
-  const endpoint = endpointFor(engine);
-
-  const res = await fetch(endpoint, {
+  const keyLocation = `https://${host}/${INDEXNOW_KEY}.txt`;
+  const res = await fetch(endpointFor(engine), {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      host,
-      key,
-      keyLocation,
-      urlList,
-    }),
-  });
+    // 不把重定向后的普通网页误认成 IndexNow 回执。
+    redirect: "manual",
+    body: JSON.stringify({ host, key: INDEXNOW_KEY, keyLocation, urlList }),
+  }).catch(() => null);
 
-  const text = await res.text().catch(() => "");
-  return { status: res.status, ok: res.ok, body: text };
+  if (!res) return bad("IndexNow unavailable", 502);
+
+  // 发布工作流按 HTTP 状态判断是否成功。200 表示已提交，202 表示收到后仍待验证。
+  if (res.status !== 200 && res.status !== 202) {
+    await res.body?.cancel().catch(() => {});
+    return Response.json(
+      {
+        ok: false,
+        error: "IndexNow submission failed",
+        indexnow: { ok: false, status: res.status },
+      },
+      { status: res.status >= 400 ? res.status : 502 },
+    );
+  }
+
+  const body = await res.text().catch(() => "");
+  return Response.json(
+    {
+      ok: true,
+      indexnow: { ok: true, status: res.status, body },
+      submitted: urlList,
+      host: includeHost ? host : undefined,
+    },
+    { status: res.status },
+  );
 }
 
 // 便捷：GET ?url=https://your-site/page 也可以触发一次推送
@@ -118,17 +124,14 @@ export async function GET(req: Request) {
   if (!defaultHost) return bad("Cannot infer host from request", 500);
 
   const urlParam = new URL(req.url).searchParams.get("url") ?? undefined;
-  const urls = dedupeValidHttps([urlParam]);
+  const urls = submissionUrls([urlParam]);
   if (urls.length === 0) return bad("Provide ?url=...", 400);
 
-  const result = await pushToIndexNow({
+  return pushToIndexNow({
     host: defaultHost,
-    key: INDEXNOW_KEY,
     urlList: urls,
-    engine: "hub",
+    includeHost: false,
   });
-
-  return ok({ indexnow: result, submitted: urls });
 }
 
 // 推荐：POST 更灵活，支持批量
@@ -141,30 +144,39 @@ export async function POST(req: Request) {
   }
   if (!INDEXNOW_KEY) return bad("Missing INDEXNOW_KEY env", 500);
 
-  let body: Payload = {};
+  let body: Payload;
   try {
-    body = (await req.json()) as Payload;
+    body = await req.json();
   } catch {
-    console.error("Error parsing request body");
+    return bad("Invalid JSON");
+  }
+  // 展开清单前核对输入，避免把格式错误的请求报为服务器错误或只提交其中一部分。
+  if (
+    !body ||
+    typeof body !== "object" ||
+    Array.isArray(body) ||
+    (body.host !== undefined && typeof body.host !== "string") ||
+    (body.urls !== undefined && !Array.isArray(body.urls)) ||
+    (body.urlList !== undefined && !Array.isArray(body.urlList))
+  ) {
+    return bad("Invalid IndexNow payload");
   }
 
   const { host: inferredHost } = getDefaultHostFromReq(req);
   const host = (body.host || inferredHost || "").replace(/^https?:\/\//, "");
   if (!host) return bad("Cannot infer host; pass { host }", 400);
 
-  const urls = dedupeValidHttps([
+  const urls = submissionUrls([
     body.url,
     ...(body.urls || []),
     ...(body.urlList || []),
   ]);
   if (urls.length === 0) return bad("Provide { url } or { urls/urlList }", 400);
 
-  const result = await pushToIndexNow({
+  return pushToIndexNow({
     host,
-    key: INDEXNOW_KEY,
     urlList: urls,
-    engine: body.engine ?? "hub",
+    engine: body.engine,
+    includeHost: true,
   });
-
-  return ok({ indexnow: result, submitted: urls, host });
 }
