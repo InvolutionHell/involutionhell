@@ -4,9 +4,11 @@ import argparse
 import json
 import os
 import re
+import secrets
 import shutil
+import signal
 import subprocess
-import tempfile
+import sys
 import time
 from pathlib import Path
 
@@ -53,9 +55,8 @@ def check_window():
             "主机即将维护或维护时间未确定，暂缓发布")
 
 
-
-def docker(*args):
-    return subprocess.check_output(["docker", *args], text=True, timeout=60).strip()
+def docker(*args, timeout=60):
+    return subprocess.check_output(["docker", *args], text=True, timeout=timeout).strip()
 
 
 def valid_id(value):
@@ -71,7 +72,7 @@ def identity(name):
 def inspect(container, port=None):
     require(valid_id(container), "缺少容器标识")
     data = json.loads(docker("container", "inspect", container))[0]
-    sha = data["Config"]["Labels"][LABEL]
+    sha = (data["Config"].get("Labels") or {}).get(LABEL)
     require(data["Id"] == container and valid_sha(sha), "容器版本标识不完整")
     if port is not None:
         # 若运维已额外注入变量、命令、挂载或网络，新模板不能无声丢弃这些设置。
@@ -87,7 +88,7 @@ def inspect(container, port=None):
             and data["HostConfig"]["NetworkMode"] in ("bridge", "default")
             and not data["HostConfig"]["Privileged"]
             and data["HostConfig"]["CapDrop"] == ["ALL"]
-            and "no-new-privileges" in data["HostConfig"]["SecurityOpt"],
+            and "no-new-privileges" in (data["HostConfig"].get("SecurityOpt") or ()),
             "现有容器配置与发布目标不符",
         )
     return sha, data["State"]["Running"], data["RestartCount"]
@@ -106,17 +107,70 @@ def create(image, port=None):
     return result
 
 
+def stop_clients(process):
+    # Bash、tar、docker run/build 同组。组长退出不等于整条管道已经停止访问挂载目录。
+    if process.returncode is None or process.returncode < 0:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        process.wait(timeout=5)
+    deadline = time.monotonic() + 5
+    while True:
+        try:
+            os.killpg(process.pid, 0)
+        except ProcessLookupError:
+            return
+        require(time.monotonic() < deadline, "构建进程组尚未退出")
+        time.sleep(0.1)
+
+
+def remove_builder(root):
+    # 只查询本次随机作业的标签，核对名称和完整 ID，绝不按名称或版本号强删。
+    def lookup():
+        return docker("container", "ls", "-a", "--no-trunc", "--filter",
+                      f"label=io.involutionhell.build={root.name}", "--format",
+                      "{{.ID}} {{.Names}}", timeout=10)
+
+    cid = root / "build.cid"
+    recorded = cid.read_text().strip() if cid.exists() else ""
+    found = lookup()
+    if not found:
+        require(not (root / "launching").exists() or valid_id(recorded),
+                "构建启动中断，尚无法确认容器是否已创建")
+        return
+    identifier, _, name = found.partition(" ")
+    require(valid_id(identifier) and name == root.name and recorded in ("", identifier),
+            "构建容器身份不一致")
+    try:
+        docker("rm", "-f", identifier, timeout=20)
+    except subprocess.SubprocessError:
+        # --rm 也可能已抢先删除，必须重新查询才能确认。
+        pass
+    require(not lookup(), "构建容器尚未移除")
+
+
+def interrupt_build(signum, frame):
+    raise ReleaseBlocked("构建收到终止信号，保留在线版本")
+
+
 def build(work, old_sha, sha):
     memory = next(line for line in Path("/proc/meminfo").read_text().splitlines()
                   if line.startswith("MemAvailable:"))
     require(int(memory.split()[1]) >= 10 * 1024 ** 2, "内存不足，保留在线版本")
     require(shutil.disk_usage(work).free >= 12 * 1024 ** 3, "磁盘不足，保留在线版本")
-    with tempfile.TemporaryDirectory(dir=work, prefix="build-") as folder:
-        root = Path(folder)
+    require(valid_sha(sha), "构建版本无效")
+    root = work / f"ih-build-{sha[:12]}-{secrets.token_hex(16)}"
+    # 无法确认释放挂载时必须保留目录，不能让 TemporaryDirectory 终结器二次清理。
+    root.mkdir(mode=0o700)
+    process = None
+    launching = complete = False
+    previous = signal.signal(signal.SIGTERM, interrupt_build)
+    try:
         source = root / "source"
         git = ["git", "-c", "credential.helper=", "-c", "http.followRedirects=false",
                "-c", "core.hooksPath=/dev/null"]
-        env = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": folder,
+        env = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": str(root),
                "GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_NOSYSTEM": "1"}
         subprocess.run(
             [*git, "clone", "--quiet", "--no-tags", "--single-branch", "--branch", "main",
@@ -126,12 +180,32 @@ def build(work, old_sha, sha):
         require(actual.strip() == sha, "下载过程中主线已更新")
         subprocess.run([*git, "merge-base", "--is-ancestor", old_sha, sha],
                        cwd=source, check=True, timeout=30, env=env)
-        subprocess.run(["bash", HERE / "build.sh", sha], cwd=root, check=True, timeout=2700)
+        launching = True
+        process = subprocess.Popen(["bash", HERE / "build.sh", sha, root.name],
+                                   cwd=root, start_new_session=True)
+        if process.wait(timeout=2700):
+            raise subprocess.CalledProcessError(process.returncode, process.args)
         image = (root / "image.id").read_text().strip()
         require(re.fullmatch(r"sha256:[0-9a-f]{64}", image), "构建产物标识不正确")
         fmt = '{{index .Config.Labels "' + LABEL + '"}}'
         require(docker("image", "inspect", "-f", fmt, image) == sha, "镜像标签不匹配")
+        complete = True
         return image
+    finally:
+        try:
+            if launching:
+                require(process is not None, "无法确认构建进程是否已启动")
+                try:
+                    stop_clients(process)
+                finally:
+                    remove_builder(root)
+            shutil.rmtree(root)
+        except BaseException as exc:
+            print(f"构建清理未完成，保留目录供核查 {root} ({exc})", file=sys.stderr, flush=True)
+            if complete:
+                raise
+        finally:
+            signal.signal(signal.SIGTERM, previous)
 
 
 def preview(image, sha):
@@ -272,7 +346,7 @@ class Release:
         try:
             image = build(self.path.parent, version, sha)
             preview(image, sha)
-        except Exception:
+        except (Exception, KeyboardInterrupt):
             self.record(failed=sha)
             raise
         self.verify(old, version)

@@ -57,6 +57,8 @@ sudo -u ih-release env HOME=/var/lib/ih-release /usr/bin/python3 -B /opt/ih-rele
 
 - `python3 -B /opt/ih-release/ops/release/deploy.py check` 只检查。版本相同时验收在线服务，有新版本时核对发布条件。
 - 构建、预览或切换验收失败会暂停该版本。先查日志和磁盘，修正环境后执行 `python3 -B /opt/ih-release/ops/release/deploy.py retry SHA`，仍需通过全部门槛。代码问题用新 PR 解决。
+- 每次构建使用独立的 `ih-build-<版本前缀>-<随机标识>` 目录和同名容器。构建脚本限时 45 分钟，服务原有 60 分钟启动上限不变。收到终止信号后服务另留 90 秒清理进程组和本次构建容器。确认两者都已退出后才删除挂载目录。
+- 若日志提示清理未完成，或主机断电、进程被强制结束，请核对目录名、容器的 `io.involutionhell.build` 标签、完整容器 ID（若存在则对照目录内的 `build.cid`）及挂载。确认作业已停止且目录无人使用后再清理。重试会生成新标识，不复用或自动删除旧作业。
 - 上线后发现问题，执行 `python3 -B /opt/ih-release/ops/release/deploy.py rollback SHA`。仅接受记录中当前运行的版本，按容器 ID 回退到上一个版本，暂停已撤销的 SHA。首次纳管前的版本没有自动生成的回退记录。
 - 切换前将新旧容器 ID 和版本写入 `/var/lib/ih-release/state.json`，验收后才清空待恢复记录。进程中断时，下次 `run` 优先还原旧服务。若发现不认识的在线容器、缺少旧容器或回退校验失败，停止操作并保留记录，先人工核对。不要删除状态文件或对 Docker 做全局清理。
 - 旧版本和失败容器保留供诊断。定期核对容器 ID 与记录后清理不再引用的历史副本。预留最近一次回退容量。

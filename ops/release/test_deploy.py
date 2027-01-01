@@ -109,6 +109,19 @@ class DeployTests(unittest.TestCase):
         self.build.assert_not_called()
         self.original()
 
+    def test_interrupted_build_pauses_until_explicit_retry(self):
+        self.build.side_effect = KeyboardInterrupt()
+        with self.assertRaises(KeyboardInterrupt):
+            self.controller.operate("run")
+        self.original()
+        self.preview.assert_not_called()
+        self.assertEqual(self.reload().state, {"failed": AFTER})
+        with self.assertRaises(ReleaseBlocked):
+            self.reload().operate("run")
+        self.build.side_effect = None
+        self.reload().operate("retry", AFTER)
+        self.assertEqual(self.identity(TEST_SERVICE), NEW)
+
     def test_matching_version_does_not_rebuild(self):
         self.head.return_value = BEFORE
         self.controller.operate("check")
