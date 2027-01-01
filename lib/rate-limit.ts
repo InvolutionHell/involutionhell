@@ -106,7 +106,7 @@ export async function limitChat(
   hasImage = false,
 ): Promise<RateLimitResult> {
   const ip = getClientIp(req);
-  const local = quota.take(ip, hasImage, Date.now());
+  const { result: local, cancel } = quota.reserve(ip, hasImage, Date.now());
   if (!local.success) return local;
   let remote;
   try {
@@ -125,17 +125,17 @@ export async function limitChat(
     checkRemote(hasImage ? remote.image : remote.text, ip),
     checkRemote(remote.daily, ip),
   ]);
-  if (
-    day &&
-    !day.success &&
-    (!minute || minute.success || day.reset >= minute.reset)
-  )
-    return day;
-  if (minute && !minute.success) return minute;
   let result = local;
   for (const entry of [minute, day]) {
-    if (entry && entry.remaining < result.remaining) result = entry;
+    if (!entry) continue;
+    if (!entry.success) {
+      if (result.success || entry.reset >= result.reset) result = entry;
+    } else if (result.success && entry.remaining < result.remaining) {
+      result = entry;
+    }
   }
+  // 明确的 429 没有使用模型。超时或掉线时已放行的请求仍由本机计数。
+  if (!result.success) cancel();
   return result;
 }
 

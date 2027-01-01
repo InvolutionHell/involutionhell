@@ -119,6 +119,28 @@ describe("进程内精确滑动窗口", () => {
     });
   });
 
+  it("溢出记录分配到独立槽位后，迟到的拒绝也只撤销原来那笔", () => {
+    const q = new ChatQuota(1);
+    q.take("resident", false, 0);
+    const pending = q.reserve("visitor", false, DAY - 1);
+    expect(pending.result.success).toBe(true);
+    expect(q.take("visitor", false, DAY).remaining).toBe(8);
+    pending.cancel();
+    pending.cancel();
+    expect(q.take("visitor", false, DAY + 1)).toMatchObject({
+      success: true,
+      remaining: 8,
+      reset: DAY + MINUTE,
+    });
+  });
+
+  it("远端拒绝的独立访客不长期占用所有本机槽位", () => {
+    const q = new ChatQuota(1);
+    q.reserve("rejected", false, 0).cancel();
+    for (let i = 0; i < 10; i++) q.take("resident", false, 1);
+    expect(q.take("other", false, 2).success).toBe(true);
+  });
+
   it("溢出访客获得独立槽位后也不能重置当天的额度", () => {
     const q = new ChatQuota(1);
     q.take("resident", false, 0);
@@ -279,6 +301,53 @@ describe("聊天和建议的服务端限流", () => {
     expect(console.warn).toHaveBeenCalledOnce();
     vi.advanceTimersByTime(MINUTE);
     expect((await limitChat(request())).success).toBe(true);
+  });
+
+  it.each([true, false])(
+    "Redis 明确拒绝不扣本机分钟和日额度，另一档故障也一样（图片 %s）",
+    async (image) => {
+      configured();
+      const { limitChat } = await import("@/lib/rate-limit");
+      const count = image ? 5 : 10;
+      call.mockImplementation((prefix: string) => {
+        if (prefix.endsWith("daily"))
+          return image ? denied() : { ...accepted(), reason: "timeout" };
+        if (image) throw new Error("offline");
+        return { ...denied(), limit: count, reset: Date.now() + MINUTE };
+      });
+      for (let minute = 0; minute < 100 / count; minute++) {
+        for (let i = 0; i < count; i++)
+          expect((await limitChat(request(), image)).success).toBe(false);
+        vi.advanceTimersByTime(MINUTE);
+      }
+      call.mockImplementation(accepted);
+      for (let i = 0; i < count; i++)
+        expect((await limitChat(request(), image)).success).toBe(true);
+      expect((await limitChat(request(), image)).success).toBe(false);
+      expect((await limitChat(request(), !image)).success).toBe(true);
+    },
+  );
+
+  it("同毫秒交错返回时只撤销被拒的请求，处理中仍占用额度", async () => {
+    configured();
+    const { limitChat } = await import("@/lib/rate-limit");
+    let finish!: (value: ReturnType<typeof denied>) => void;
+    const slow = new Promise<ReturnType<typeof denied>>((resolve) => {
+      finish = resolve;
+    });
+    call.mockImplementation(accepted).mockImplementationOnce(() => slow);
+    const first = limitChat(request());
+    for (let i = 0; i < 9; i++)
+      expect((await limitChat(request())).success).toBe(true);
+    expect((await limitChat(request())).success).toBe(false);
+    expect(call).toHaveBeenCalledTimes(20);
+    finish({ ...denied(), limit: 10 });
+    expect((await first).success).toBe(false);
+    expect(await limitChat(request())).toMatchObject({
+      success: true,
+      remaining: 0,
+    });
+    expect((await limitChat(request())).success).toBe(false);
   });
 
   it("初始化失败时本机窗口仍然工作", async () => {
