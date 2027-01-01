@@ -39,15 +39,18 @@ vi.mock("@/lib/source", () => ({
         title: string,
         path: string,
         hidden = false,
+        description?: string,
+        paragraphs = [title + " 介绍和例题"],
       ) => ({
         path,
         url: "/" + locale + "/docs/" + slug,
         data: {
           title,
           hidden,
+          description,
           structuredData: {
             headings: [],
-            contents: [{ content: title + " 介绍和例题" }],
+            contents: paragraphs.map((content) => ({ content })),
           },
         },
       });
@@ -64,6 +67,23 @@ vi.mock("@/lib/source", () => ({
         page("heap", "Heap priority queue", "heap.en.mdx"),
         page("secret", "Heap 最短路径", "secret.en.mdx", true),
         page("hidden", "最短路径", "hidden.mdx", true),
+        page(
+          "flow",
+          "Theory of Data-Flow",
+          "flow.mdx",
+          false,
+          "流分析的基本原理",
+          ["符号传播"],
+        ),
+        page("parser", "Parsing with LL(1)", "parser.en.mdx", false, " ", [
+          "  ",
+          "Parser entry",
+        ]),
+        page("case-first", "Non-blocking I/O", "first.en.mdx"),
+        page("case-upper", "NON-BLOCKING I/O", "upper.en.mdx"),
+        page("case-lower", "non-blocking i/o", "lower.en.mdx"),
+        page("case-last", "Non-Blocking I/O", "last.en.mdx"),
+        page("not-public", "Theory of Data-Flow", "draft.mdx", true),
       ];
     }),
   },
@@ -260,6 +280,45 @@ describe("文档助手跨页检索", () => {
       slug: "heap",
     });
     expect(docs[0]?.title).toBe("Page Rank");
+  });
+
+  it.each([
+    "Theory of Data-Flow",
+    "请解释「Theory of Data-Flow」",
+    "请介绍《theory of data-flow》？",
+  ])("中文站的完整英文标题保留介词和连字符，问法 %s", async (text) => {
+    const docs = await retrieveDocs(question(text), { locale: "zh" });
+    expect(docs[0]).toMatchObject({
+      url: "/zh/docs/flow",
+      excerpt: expect.stringContaining("流分析的基本原理"),
+    });
+    expect(docs.some((d) => d.url.includes("not-public"))).toBe(false);
+  });
+
+  it("用非空正文补足空白的页面简介，保留标题中的括号", async () => {
+    const refs = await retrieveDocs(
+      question("Please explain “Parsing with LL(1)”"),
+      { locale: "en" },
+    );
+    expect(refs[0]?.excerpt).toContain("Parser entry");
+  });
+
+  it("仅大小写不同的标题优先选用户指定的页面", async () => {
+    for (const [title, path] of [
+      ["Non-Blocking I/O", "case-last"],
+      ["Non-blocking I/O", "case-first"],
+    ]) {
+      const refs = await retrieveDocs(question(title), { locale: "en" });
+      expect(refs[0]?.url).toBe("/en/docs/" + path);
+    }
+  });
+
+  it("指定标题仍排除当前页面和其他语言的页面", async () => {
+    const text = question("请解释「Theory of Data-Flow」");
+    expect(await retrieveDocs(text, { locale: "zh", slug: "flow" })).toEqual(
+      [],
+    );
+    expect(await retrieveDocs(text, { locale: "en" })).toEqual([]);
   });
 
   it("短术语只在标题、小节或重复讲解中出现时才作为资料", () => {
