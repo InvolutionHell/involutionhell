@@ -1,6 +1,7 @@
 """离线模拟构建中断、容器身份和挂载清理，不启动任何外部进程。"""
 
 import io
+import os
 import signal
 import subprocess
 import tempfile
@@ -20,6 +21,7 @@ class BuildTests(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.work = Path(directory.name)
+        self.mock(deploy, "PUBLIC_SENTRY", new=self.work / "sentry-public.dsn")
         read = Path.read_text
         self.mock(Path, "read_text", autospec=True, side_effect=lambda path:
                   "MemAvailable: 20000000 kB" if path == Path("/proc/meminfo") else read(path))
@@ -42,7 +44,8 @@ class BuildTests(unittest.TestCase):
         self.addCleanup(mock.stop)
         return mock.start()
 
-    def launch(self, args, *, cwd, start_new_session):
+    def launch(self, args, *, cwd, start_new_session, env):
+        self.build_env = env
         self.root = cwd
         self.assertTrue(start_new_session)
         self.assertRegex(cwd.name, "^ih-build-" + SHA[:12] + "-[a-f0-9]{32}$")
@@ -90,6 +93,62 @@ class BuildTests(unittest.TestCase):
         if isinstance(row, Exception):
             raise row
         return row.format(job=self.root.name)
+
+    def test_missing_sentry_file_ignores_inherited_settings(self):
+        self.rows = [""]
+        with patch.dict(os.environ, {"SENTRY_AUTH_TOKEN": "private-test",
+                                    "SENTRY_DSN": "private-test",
+                                    "NEXT_PUBLIC_SENTRY_DSN": "unexpected-test",
+                                    "IH_VERIFIED_SENTRY_DSN": "unexpected-test"}):
+            self.assertEqual(deploy.build(self.work, OLD, SHA), IMAGE)
+        self.assertEqual(self.build_env["IH_VERIFIED_SENTRY_DSN"], "")
+        self.assertNotIn("SENTRY_AUTH_TOKEN", self.build_env)
+        self.assertNotIn("SENTRY_DSN", self.build_env)
+        self.assertNotIn("NEXT_PUBLIC_SENTRY_DSN", self.build_env)
+
+    def test_configured_sentry_is_forwarded_only_to_builder(self):
+        self.rows = [""]
+        dsn = "https://" + "a" * 32 + "@o42.ingest.example.invalid/123"
+        deploy.PUBLIC_SENTRY.write_bytes((dsn + "\r\n").encode())
+        value = deploy.public_sentry_dsn()
+        self.assertEqual(deploy.build(self.work, OLD, SHA, public_dsn=value), IMAGE)
+        self.assertEqual(self.build_env["IH_VERIFIED_SENTRY_DSN"], dsn)
+        self.assertNotIn(dsn, repr(self.process.args))
+        self.assertNotIn(dsn, repr(subprocess.run.call_args_list))
+        self.assertNotIn(dsn, repr(self.docker.call_args_list))
+        self.assertNotIn(dsn, self.stderr.getvalue())
+
+    def test_public_sentry_allows_self_hosted_path_without_credentials(self):
+        dsn = "https://" + "b" * 32 + "@alerts.example.invalid:8443/sentry/42/"
+        deploy.PUBLIC_SENTRY.write_bytes(dsn.encode())
+        self.assertEqual(deploy.public_sentry_dsn(), dsn[:-1])
+
+    def test_invalid_sentry_stops_before_clone_without_printing_input(self):
+        key = "c" * 32
+        good = f"https://{key}@alerts.invalid/42"
+        for value in ("", "private-test", good.replace("https:", "http:"),
+                      good.replace("@", ":private-test@"), good + "?token=private-test",
+                      good + "#private-test", good + "\nNEXT_PUBLIC_SITE_URL=other",
+                      good.replace("/42", ":65536/42"), good.replace("/42", "/not-a-project"),
+                      good.replace("alerts.", "alerts.."), good + "\x00", good * 30):
+            with self.subTest(length=len(value)), self.assertRaises(ReleaseBlocked) as error:
+                deploy.PUBLIC_SENTRY.write_bytes(value.encode())
+                deploy.public_sentry_dsn()
+            self.assertNotIn("private-test", str(error.exception) + self.stderr.getvalue())
+            self.assertNotIn(key, str(error.exception) + self.stderr.getvalue())
+        subprocess.run.assert_not_called()
+        subprocess.Popen.assert_not_called()
+
+    def test_non_file_sentry_config_is_rejected(self):
+        deploy.PUBLIC_SENTRY.mkdir()
+        with self.assertRaises(ReleaseBlocked):
+            deploy.public_sentry_dsn()
+
+    @unittest.skipUnless(hasattr(os, "O_NOFOLLOW"), "只在支持禁止跟随链接的平台执行")
+    def test_sentry_symlink_does_not_reuse_another_file(self):
+        deploy.PUBLIC_SENTRY.symlink_to(self.work / "unrelated")
+        with self.assertRaises(ReleaseBlocked):
+            deploy.public_sentry_dsn()
 
     def test_timeout_removes_only_this_job_before_cleanup_and_retry_uses_new_name(self):
         self.outcome = subprocess.TimeoutExpired("build.sh", 2700)

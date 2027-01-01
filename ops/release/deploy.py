@@ -7,6 +7,7 @@ import re
 import secrets
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import time
@@ -17,6 +18,7 @@ from smoke import SITE, smoke
 
 HERE = Path(__file__).resolve().parent
 STATE = Path("/var/lib/ih-release")
+PUBLIC_SENTRY = Path("/etc/ih-release/sentry-public.dsn")
 LIVE = "involutionhell-frontend"
 LABEL = "org.opencontainers.image.revision"
 PORT = 3100
@@ -154,7 +156,38 @@ def interrupt_build(signum, frame):
     raise ReleaseBlocked("构建收到终止信号，保留在线版本")
 
 
-def build(work, old_sha, sha):
+def public_sentry_dsn():
+    """仅接受管理员单独放置的公开项目地址，配置内容不进入日志。"""
+    try:
+        # 按字节核对长度，禁止 Windows 自动把文件末尾的 CRLF 缩短为 LF。
+        flags = (os.O_RDONLY | getattr(os, "O_BINARY", 0) |
+                 getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+        fd = os.open(PUBLIC_SENTRY, flags)
+    except FileNotFoundError:
+        return ""
+    except OSError:
+        raise ReleaseBlocked("无法打开 Sentry 公开地址文件，保留在线版本") from None
+    try:
+        info = os.fstat(fd)
+        require(stat.S_ISREG(info.st_mode) and 0 < info.st_size <= 1024,
+                "Sentry 公开地址文件无效，保留在线版本")
+        raw = os.read(fd, 1025)
+        require(len(raw) == info.st_size, "Sentry 公开地址文件读取不完整")
+    finally:
+        os.close(fd)
+    # 使用明确的公开密钥格式，拒绝口令、令牌、查询串、片段及额外的配置行。
+    match = re.fullmatch(
+        rb"https://[0-9a-fA-F]{32}@"
+        rb"(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}"
+        rb"(?::([1-9][0-9]{0,4}))?(?:/[A-Za-z0-9_-]+)*/[1-9][0-9]*/?(?:\r?\n)?", raw,
+    )
+    require(match and (not match[1] or int(match[1]) <= 65535),
+            "Sentry 公开地址格式无效，保留在线版本")
+    # SDK 从最后一个路径段取项目编号，末尾的斜杠会让它把编号读成空字符串。
+    return raw.rstrip(b"\r\n/").decode("ascii")
+
+
+def build(work, old_sha, sha, *, public_dsn=""):
     memory = next(line for line in Path("/proc/meminfo").read_text().splitlines()
                   if line.startswith("MemAvailable:"))
     require(int(memory.split()[1]) >= 10 * 1024 ** 2, "内存不足，保留在线版本")
@@ -180,9 +213,13 @@ def build(work, old_sha, sha):
         require(actual.strip() == sha, "下载过程中主线已更新")
         subprocess.run([*git, "merge-base", "--is-ancestor", old_sha, sha],
                        cwd=source, check=True, timeout=30, env=env)
+        # Git 和构建容器均无需私有监控凭据。禁止沿用调用者的客户端地址。
+        build_env = {k: v for k, v in os.environ.items()
+                     if not k.startswith(("SENTRY_", "NEXT_PUBLIC_SENTRY_"))}
+        build_env["IH_VERIFIED_SENTRY_DSN"] = public_dsn
         launching = True
         process = subprocess.Popen(["bash", HERE / "build.sh", sha, root.name],
-                                   cwd=root, start_new_session=True)
+                                   cwd=root, start_new_session=True, env=build_env)
         if process.wait(timeout=2700):
             raise subprocess.CalledProcessError(process.returncode, process.args)
         image = (root / "image.id").read_text().strip()
@@ -283,7 +320,7 @@ class Release:
         self.record(pending=None, failed=tx["revision"], stable=None if stable == tx else stable)
         print("已恢复先前版本", tx["previous"], flush=True)
 
-    def switch(self, old, previous, image, sha):
+    def switch(self, old, previous, image, sha, public_dsn):
         require(identity(self.name) == old and inspect(old, self.port)[:2] == (previous, True),
                 "切换前原容器已变化")
         new = create(image, self.port)
@@ -293,6 +330,7 @@ class Release:
             authorize(sha)
             # 构建期间可能新增关机计划。到此处仍可仅移除停机的候选容器。
             check_window()
+            require(public_sentry_dsn() == public_dsn, "构建期间监控配置已变化，请重新构建")
             require(identity(self.name) == old, "发布期间原容器已变化")
             tx = dict(old=old, previous=previous, new=new, revision=sha)
             self.record(pending=tx)
@@ -327,6 +365,8 @@ class Release:
             self.restore()
             return
 
+        # 配置错误不归咎于代码版本，也不影响手工回退与中断恢复。
+        public_dsn = public_sentry_dsn()
         sha = current_head()
         if sha == version:
             if action == "check":
@@ -344,13 +384,13 @@ class Release:
         if action == "check":
             return
         try:
-            image = build(self.path.parent, version, sha)
+            image = build(self.path.parent, version, sha, public_dsn=public_dsn)
             preview(image, sha)
         except (Exception, KeyboardInterrupt):
             self.record(failed=sha)
             raise
         self.verify(old, version)
-        self.switch(old, version, image, sha)
+        self.switch(old, version, image, sha, public_dsn)
 
 
 def main():

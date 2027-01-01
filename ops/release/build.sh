@@ -10,6 +10,16 @@ job=$2
 [[ -d source/.git && ! -L source/.git && ! -e cache && ! -e image.id ]]
 test "$(git -C source rev-parse HEAD)" = "$sha"
 test -z "$(git -C source status --porcelain --ignored)"
+# 只将控制器核对过的公开项目地址传给浏览器构建。旧版源代码不具备监控入口时停止发布。
+export NEXT_PUBLIC_SENTRY_DSN="${IH_VERIFIED_SENTRY_DSN:-}"
+if [[ -n "$NEXT_PUBLIC_SENTRY_DSN" ]]; then
+  for part in instrumentation-client.ts lib/telemetry-privacy.ts scripts/verify-public-sentry-build.mjs; do
+    if [[ ! -s "source/$part" ]]; then
+      echo "当前版本缺少浏览器监控入口、脱敏模块或核验脚本，保留在线版本" >&2
+      exit 1
+    fi
+  done
+fi
 mkdir cache
 # 构建镜像含 Git，读取只读历史以便生成文档更新日期和 RSS。运行镜像只含独立产物。
 # 标记和完整容器 ID 留在挂载范围之外。启动中断且没有 ID 时不能假定守护进程已放弃创建。
@@ -25,6 +35,7 @@ docker run --rm --init --name "$job" --label "io.involutionhell.build=$job" --ci
   -e IH_BUILD_SHA="$sha" -e IH_STANDALONE=1 -e RAYON_NUM_THREADS=2 \
   -e CIRCLE_NODE_TOTAL=3 -e UV_THREADPOOL_SIZE=4 \
   -e NEXT_PUBLIC_SITE_URL=https://involutionhell.com -e BACKEND_URL=https://api.involutionhell.com \
+  -e NEXT_PUBLIC_SENTRY_DSN -e SENTRY_DSN= \
   -e LEADERBOARD_API_URL=http://127.0.0.1:37917/api/public/leaderboard \
   node@sha256:9e8b1147e80ab337b0f2f41bfac690fea276ca07260da6131096cee403152d63 bash -euc '
     mkdir /cache/bin
@@ -37,6 +48,10 @@ docker run --rm --init --name "$job" --label "io.involutionhell.build=$job" --ci
     git diff --exit-code HEAD -- pnpm-lock.yaml
     test -s .next/standalone/server.js
     grep -Fq "$IH_BUILD_SHA" .next/routes-manifest.json
+    # 在隔离容器里核对浏览器产物及 CSP。全程不请求外部监控服务。
+    if [[ -n "$NEXT_PUBLIC_SENTRY_DSN" ]]; then
+      node scripts/verify-public-sentry-build.mjs
+    fi
     for check in rss cards search; do
       script="scripts/verify-doc-$check.mjs"
       if test -f "$script"; then node "$script"; fi

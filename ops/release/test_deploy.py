@@ -36,6 +36,7 @@ class DeployTests(unittest.TestCase):
         self.build = self.patch("build", return_value="image")
         self.preview = self.patch("preview")
         self.window = self.patch("check_window")
+        self.public_dsn = self.patch("public_sentry_dsn", return_value="")
         self.controller = self.reload()
 
     def patch(self, name, **kwargs):
@@ -69,6 +70,37 @@ class DeployTests(unittest.TestCase):
         self.assertEqual(self.identity(TEST_SERVICE), OLD)
         self.assertTrue(self.health[OLD][1])
         self.assertFalse(self.health[NEW][1])
+
+    def test_broken_sentry_setting_does_not_pause_revision_or_block_recovery(self):
+        self.public_dsn.side_effect = ReleaseBlocked("监控配置错误")
+        for action in ("check", "run"):
+            with self.assertRaisesRegex(ReleaseBlocked, "监控配置错误"):
+                self.controller.operate(action)
+        self.build.assert_not_called()
+        self.assertFalse(self.path.exists())
+        self.original()
+        self.public_dsn.side_effect = None
+        self.controller.operate("run")
+        self.public_dsn.side_effect = AssertionError("恢复不应读取监控配置")
+        self.reload().operate("rollback", AFTER)
+        self.original()
+        self.reload().record(pending=TX)
+        self.reload().operate("run")
+        self.original()
+
+    def test_changed_sentry_setting_cancels_cutover_and_can_rebuild(self):
+        dsn = "https://" + "a" * 32 + "@alerts.example.invalid/42"
+        self.public_dsn.side_effect = [dsn, "", "", ""]
+        with self.assertRaisesRegex(ReleaseBlocked, "监控配置已变化"):
+            self.controller.operate("run")
+        self.assertEqual(self.build.call_args.kwargs["public_dsn"], dsn)
+        self.assertEqual(self.calls, [("rm", (NEW,))])
+        self.assertFalse(self.path.exists())
+        self.original()
+        self.controller.operate("run")
+        self.assertEqual(self.build.call_args.kwargs["public_dsn"], "")
+        self.assertEqual(self.identity(TEST_SERVICE), NEW)
+        self.assertNotIn(dsn, self.path.read_text())
 
     def test_maintenance_does_not_pause_a_valid_revision(self):
         self.window.side_effect = ReleaseBlocked("计划重启")

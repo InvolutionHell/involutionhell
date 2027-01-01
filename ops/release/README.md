@@ -30,6 +30,16 @@ busctl --system --json=short --timeout=5s get-property \
 
 主机使用 Linux、systemd（含 logind 和支持 JSON 的 busctl）、Docker Engine 和 BuildKit、Python 3.10+、Git、Bash、tar 以及 `/usr/bin/node` 或 `/usr/local/bin/node`（支持 fetch 的 Node.js 版本）。构建前至少保留 12 GiB 可用磁盘和 10 GiB 可用内存。构建容器最多使用 2.15 核心和 7950 MiB 内存，使用独立非 root 用户，Git 历史只读。Docker 套接字属于高权限管理入口，只向专用服务账号开放。切勿将 PR 工作区映射到宿主控制目录。
 
+## 可选的浏览器监控
+
+默认关闭。只有主线已包含浏览器监控入口、脱敏模块和构建核验脚本后，才可为已确认归属的项目启用。站点使用 [Sentry 项目的公开 DSN](https://docs.sentry.io/concepts/key-terms/dsn-explainer/)，该地址会随 [Next.js 构建](https://nextjs.org/docs/app/guides/environment-variables) 一起发布给访客。
+
+管理员可将一行公开地址放在主机的 `/etc/ih-release/sentry-public.dsn`，文件和父目录由管理员维护，发布账号只读。使用 HTTPS、32 位十六进制公开密钥、域名和正整数项目 ID，可带端口和自托管路径。禁止填入密码、管理令牌、私有 DSN 或多行环境变量。文件不存在时保持关闭，文件异常时保留在线版本。
+
+控制器只给构建容器传入核对过的 `NEXT_PUBLIC_SENTRY_DSN`，不挂载该文件。构建和运行镜像都将 `SENTRY_DSN` 设为空，防止服务端沿用浏览器项目。启用时在构建容器内核对浏览器脚本和全站 CSP 的 `connect-src`。这一步不发送事件，实际接收情况仍需在正式项目中单独确认。
+
+地址在构建时写入前端，不能通过重启容器改变。启用、更换或移除配置后，需等下一次经过审批的新主线构建。旧镜像用于回滚时仍沿用构建时的设置。
+
 ## 一次性安装
 
 只从独立审核并已合并、验证过的干净主线提交执行以下步骤。预先创建专用系统用户与同名组 `ih-release`，加入 docker 组，禁止交互登录。部署目录仅允许管理员写入。不要在候选分支或 CI 中运行安装步骤。
