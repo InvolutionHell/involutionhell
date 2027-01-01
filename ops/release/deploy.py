@@ -7,9 +7,10 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
-from github_gate import REPO, authorize, current_head, require, valid_sha
+from github_gate import REPO, ReleaseBlocked, authorize, current_head, require, valid_sha
 from smoke import SITE, smoke
 
 HERE = Path(__file__).resolve().parent
@@ -17,6 +18,40 @@ STATE = Path("/var/lib/ih-release")
 LIVE = "involutionhell-frontend"
 LABEL = "org.opencontainers.image.revision"
 PORT = 3100
+
+# 与 ih-release.service 的 60 分钟总超时一致。logind 使用 Unix 时间戳，单位为微秒。
+RELEASE_WINDOW_US = 60 * 60 * 1_000_000
+USEC_INFINITY = (1 << 64) - 1
+
+
+def check_window():
+    """仅查询系统关机计划，既不推迟维护，也不依赖机器的本地时区。"""
+    try:
+        output = subprocess.check_output([
+            "busctl", "--system", "--json=short", "--timeout=5s", "get-property",
+            "org.freedesktop.login1", "/org/freedesktop/login1",
+            "org.freedesktop.login1.Manager", "ScheduledShutdown", "PreparingForShutdown",
+        ], text=True, timeout=8, stderr=subprocess.PIPE)
+        scheduled, preparing = (json.loads(line) for line in output.splitlines())
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        raise ReleaseBlocked("无法确认主机维护计划，保留在线版本") from exc
+
+    reason = "主机维护状态异常，保留在线版本"
+    require(isinstance(scheduled, dict) and scheduled.get("type") == "(st)"
+            and isinstance(preparing, dict) and preparing.get("type") == "b"
+            and type(preparing.get("data")) is bool, reason)
+    require(not preparing["data"], "主机正在准备关机，暂缓发布")
+    plan = scheduled.get("data")
+    require(isinstance(plan, list) and len(plan) == 2, reason)
+    mode, when = plan
+    require(isinstance(mode, str) and type(when) is int and 0 <= when <= USEC_INFINITY, reason)
+    if not mode:
+        require(when in (0, USEC_INFINITY), reason)
+        return
+    # 有模式但没有确定时间时，不能把无穷大当作还有充足时间。
+    require(when != USEC_INFINITY and when > time.time_ns() // 1000 + RELEASE_WINDOW_US,
+            "主机即将维护或维护时间未确定，暂缓发布")
+
 
 
 def docker(*args):
@@ -182,6 +217,8 @@ class Release:
             require(inspect(new, self.port) == (sha, False, 0), "要切换的容器版本异常")
             # 冷构建期间可能出现合并、撤销批准、检查重跑或规则变动。
             authorize(sha)
+            # 构建期间可能新增关机计划。到此处仍可仅移除停机的候选容器。
+            check_window()
             require(identity(self.name) == old, "发布期间原容器已变化")
             tx = dict(old=old, previous=previous, new=new, revision=sha)
             self.record(pending=tx)
@@ -226,6 +263,8 @@ class Release:
             require(sha == expected == self.state.get("failed"), "指定版本不在暂停列表")
         else:
             require(sha != self.state.get("failed"), "此版本已暂停，请检查发布记录")
+        # 维护延期不是代码失败。不要写入失败版本，也不要阻止中断恢复和人工回退。
+        check_window()
         number = authorize(sha)
         print(f"PR #{number} 满足发布条件 {sha}", flush=True)
         if action == "check":

@@ -35,6 +35,7 @@ class DeployTests(unittest.TestCase):
         self.smoke = self.patch("smoke")
         self.build = self.patch("build", return_value="image")
         self.preview = self.patch("preview")
+        self.window = self.patch("check_window")
         self.controller = self.reload()
 
     def patch(self, name, **kwargs):
@@ -68,6 +69,45 @@ class DeployTests(unittest.TestCase):
         self.assertEqual(self.identity(TEST_SERVICE), OLD)
         self.assertTrue(self.health[OLD][1])
         self.assertFalse(self.health[NEW][1])
+
+    def test_maintenance_does_not_pause_a_valid_revision(self):
+        self.window.side_effect = ReleaseBlocked("计划重启")
+        for action in ("check", "run"):
+            with self.assertRaisesRegex(ReleaseBlocked, "计划重启"):
+                self.controller.operate(action)
+        self.build.assert_not_called()
+        self.assertFalse(self.path.exists())
+        self.original()
+        self.window.side_effect = None
+        self.controller.operate("run")
+        self.assertEqual(self.identity(TEST_SERVICE), NEW)
+
+    def test_schedule_changed_during_build(self):
+        self.window.side_effect = [None, ReleaseBlocked("计划重启")]
+        with self.assertRaisesRegex(ReleaseBlocked, "计划重启"):
+            self.controller.operate("run")
+        self.assertEqual(self.gate.call_count, 2)
+        self.assertEqual(self.calls, [("rm", (NEW,))])
+        self.assertFalse(self.path.exists())
+        self.original()
+
+    def test_recovery_and_rollback_remain_available_during_maintenance(self):
+        self.controller.operate("run")
+        self.window.side_effect = AssertionError("恢复不应依赖维护时间查询")
+        self.reload().operate("rollback", AFTER)
+        self.original()
+        self.reload().record(pending=TX)
+        self.reload().operate("run")
+        self.original()
+
+    def test_maintenance_preserves_retry_marker(self):
+        self.controller.record(failed=AFTER)
+        self.window.side_effect = ReleaseBlocked("即将维护")
+        with self.assertRaisesRegex(ReleaseBlocked, "即将维护"):
+            self.controller.operate("retry", AFTER)
+        self.assertEqual(self.reload().state, {"failed": AFTER})
+        self.build.assert_not_called()
+        self.original()
 
     def test_matching_version_does_not_rebuild(self):
         self.head.return_value = BEFORE
