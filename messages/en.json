@@ -1,4 +1,22 @@
 {
+  "loading": {
+    "feed": "Loading the community feed…",
+    "rank": "Loading the leaderboard…",
+    "profile": "Loading the profile…",
+    "repos": "Loading repositories…",
+    "hotDocs": "Loading popular documents…"
+  },
+  "rank": {
+    "title": "Leaderboard",
+    "description": "Top contributors and popular documents",
+    "contributors": "Contributors",
+    "hot": "Hot docs",
+    "week": "7 days",
+    "month": "30 days",
+    "all": "All time",
+    "views": "Views",
+    "failed": "Popular documents could not be loaded. Please try again."
+  },
   "header": {
     "nav": {
       "docs": "Docs",
@@ -306,7 +324,14 @@
       "learning": "Learning",
       "lifestyle": "Lifestyle",
       "other": "Other"
-    }
+    },
+    "posts": "Posts",
+    "links": "Links",
+    "write": "Write a post",
+    "noPosts": "No posts have been published yet.",
+    "invite": "Share something you learned with the community.",
+    "start": "Start writing",
+    "failed": "The feed could not be loaded. Please refresh to try again."
   },
   "search": {
     "placeholder": "Search docs...",
@@ -337,6 +362,15 @@
     "heading": "Contributors"
   },
   "profile": {
+    "requestFailure": {
+      "label": "Profile · Temporary failure",
+      "title": "This profile could not be loaded",
+      "description": "Try again to load this profile. If the problem persists, come back in a few minutes.",
+      "reference": "Error reference {digest}",
+      "retry": "Try again",
+      "home": "Home",
+      "rank": "Leaderboard"
+    },
     "dossier": "User Dossier",
     "unregistered": {
       "note": "This contributor hasn't joined the site yet — the stats below come from the repository history.",
@@ -530,6 +564,13 @@
       "monthsAgo": "{n}mo ago",
       "yearsAgo": "{n}y ago"
     }
+  },
+  "docReading": {
+    "minutes": "{minutes} min read",
+    "updated": "Last updated",
+    "unknown": "No recorded human edits",
+    "previous": "Previous",
+    "next": "Next"
   },
   "docShare": {
     "ariaLabel": "Copy page link",

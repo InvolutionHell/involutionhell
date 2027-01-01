@@ -25,7 +25,7 @@
 
 ```json
 {
-  "packageManager": "pnpm@10.20.0"
+  "packageManager": "pnpm@10.34.11"
 }
 ```
 
@@ -45,7 +45,7 @@ Corepack 是 Node.js 16.9+ 自带的工具，能够：
 # 一次性设置
 corepack enable
 
-# 之后在项目目录下运行 pnpm 命令，会自动使用 10.20.0
+# 之后在项目目录下运行 pnpm 命令，会自动使用 10.34.11
 pnpm install
 ```
 
@@ -87,7 +87,7 @@ corepack enable
 
 # 3. 验证 pnpm 版本
 pnpm --version
-# 应该显示: 10.20.0
+# 应该显示: 10.34.11
 
 # 4. 安装依赖
 pnpm install
@@ -112,10 +112,10 @@ pnpm check:pnpm-version
 ```bash
 # 方法 1：使用 corepack（推荐）
 corepack enable
-corepack prepare pnpm@10.20.0 --activate
+corepack prepare pnpm@10.34.11 --activate
 
 # 方法 2：全局安装指定版本
-npm install -g pnpm@10.20.0
+npm install -g pnpm@10.34.11
 
 # 重新安装依赖
 rm -rf node_modules
@@ -190,7 +190,7 @@ A: 虽然可以在 action 中指定版本，但使用 `packageManager` 字段 + 
 
 ### Q: 我必须使用 corepack 吗？
 
-A: 不是必须的。你也可以全局安装 `pnpm@10.20.0`。但 corepack 的优势是可以让不同项目使用不同的 pnpm 版本而不冲突。
+A: 不是必须的。你也可以全局安装 `pnpm@10.34.11`。但 corepack 的优势是可以让不同项目使用不同的 pnpm 版本而不冲突。
 
 ### Q: 如果我暂时无法升级/切换 pnpm 版本怎么办？
 

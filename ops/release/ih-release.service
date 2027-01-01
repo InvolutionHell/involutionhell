@@ -1,0 +1,29 @@
+[Unit]
+Description=核验主线并发布 InvolutionHell 前端
+After=docker.service network-online.target
+Requires=docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ih-release
+Group=ih-release
+SupplementaryGroups=docker
+StateDirectory=ih-release
+StateDirectoryMode=0700
+WorkingDirectory=/opt/ih-release
+Environment=HOME=/var/lib/ih-release
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/python3 -Bu /opt/ih-release/ops/release/deploy.py run
+UMask=0077
+TimeoutStartSec=60min
+TimeoutStopSec=90s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ProtectControlGroups=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+RestrictSUIDSGID=true
+CapabilityBoundingSet=

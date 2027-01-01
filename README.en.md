@@ -45,7 +45,7 @@ A collaborative documentation platform built with modern web technologies to hel
 **Prerequisites**
 
 - Node.js 18+
-- pnpm 10.20.0 (locked version - see installation instructions below)
+- pnpm 10.34.11 (locked version - see installation instructions below)
 
 **Local preview**
 
@@ -57,7 +57,7 @@ cd involutionhell
 corepack enable
 
 # Or install the specific pnpm version globally
-npm install -g pnpm@10.20.0
+npm install -g pnpm@10.34.11
 
 # Install dependencies
 pnpm install
@@ -66,7 +66,7 @@ pnpm install
 pnpm dev
 ```
 
-⚠️ **Important**: This project locks pnpm to version `10.20.0` in `package.json`. Please use the same version to avoid `pnpm-lock.yaml` format inconsistencies. Check your version with `pnpm --version` or run `pnpm check:pnpm-version` to verify.
+⚠️ **Important**: This project locks pnpm to version `10.34.11` in `package.json`. Please use the same version to avoid `pnpm-lock.yaml` format inconsistencies. Check your version with `pnpm --version` or run `pnpm check:pnpm-version` to verify.
 
 Visit [http://localhost:3000](http://localhost:3000) in your browser.
 

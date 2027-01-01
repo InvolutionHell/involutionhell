@@ -36,6 +36,12 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: 验证发布条件和中断回滚
+        run: |
+          bash -n ops/release/build.sh
+          python3 -B -m unittest discover -s ops/release
+          systemd-analyze verify ops/release/ih-release.service ops/release/ih-release.timer
+
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
@@ -47,6 +53,17 @@ jobs:
           node scripts/check-pnpm-version.mjs
           pnpm install --frozen-lockfile
           git diff --exit-code HEAD -- pnpm-lock.yaml
+
+      - name: 依赖变更时检查高危和严重告警
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          # 使用固定的公共注册表，禁用自动修改。手动运行也可以复核原锁文件。
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch || -z "$BASE_SHA" ]] ||
+             ! git diff --quiet "$BASE_SHA" HEAD -- pnpm-lock.yaml package.json; then
+            pnpm audit --registry=https://registry.npmjs.org/ --audit-level high
+          fi
 
       - name: 校验文档摘要、重定向和图片
         env:
@@ -87,9 +104,16 @@ jobs:
           test "$(git rev-parse HEAD)" = "$IH_BUILD_SHA"
           pnpm build
           git diff --exit-code HEAD -- pnpm-lock.yaml
+          # 两个文档功能可以分批上线。对应路由合入后，必须检查真实静态产物。
+          if [[ -f app/rss.xml/route.ts || -f app/rss.en.xml/route.ts ]]; then
+            node scripts/verify-doc-rss.mjs
+          fi
+          if [[ -f 'app/og/docs/[image]/route.ts' ]]; then
+            node scripts/verify-doc-cards.mjs
+          fi
 
-      - name: 启动本地生产构建并核验响应头
-        timeout-minutes: 3
+      - name: 启动本地生产构建并核验响应头、会话和服务端重试
+        timeout-minutes: 5
         env:
           IH_EXPECTED_REVISION: ${{ github.sha }}
         run: |
@@ -101,6 +125,9 @@ jobs:
           curl --fail --silent --show-error --retry 25 --retry-connrefused \
             --retry-delay 1 --max-time 3 --retry-max-time 45 "$origin/site.webmanifest" >/dev/null
           kill -0 "$server"
+          node scripts/verify-doc-search.mjs
           timeout 90s node scripts/verify-security-headers.mjs "$origin"
           # 用临时回环服务验证同源转发，不使用真实登录凭据。
           timeout 45s node scripts/verify-browser-session.mjs "$origin"
+          # 会话测试释放回环地址后，统计实际到达后端的只读请求，验证恢复和持续失败。
+          timeout 45s node scripts/verify-ssr-retries.mjs "$origin"

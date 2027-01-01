@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { LoadingStatus } from "@/app/components/LoadingStatus";
 import { getTranslations } from "next-intl/server";
 
 interface GithubRepo {
@@ -67,19 +68,22 @@ export function GithubReposSkeleton() {
             REPOS
           </div>
           <h3 className="font-serif text-xl font-black uppercase mt-1 text-[var(--foreground)]">
-            Loading…
+            <LoadingStatus target="repos" className="inline" />
           </h3>
         </div>
       </div>
-      <ul className="grid grid-cols-1 sm:grid-cols-2 gap-4" aria-hidden>
+      <ul
+        className="grid grid-cols-1 sm:grid-cols-2 gap-4 motion-safe:animate-pulse"
+        aria-hidden
+      >
         {Array.from({ length: 4 }).map((_, i) => (
           <li
             key={i}
             className="border border-[var(--foreground)] p-4 flex flex-col gap-2"
           >
-            <div className="h-4 bg-neutral-200 dark:bg-neutral-800 w-2/3 animate-pulse" />
-            <div className="h-3 bg-neutral-200 dark:bg-neutral-800 w-full animate-pulse" />
-            <div className="h-3 bg-neutral-200 dark:bg-neutral-800 w-5/6 animate-pulse" />
+            <div className="h-4 bg-neutral-200 dark:bg-neutral-800 w-2/3" />
+            <div className="h-3 bg-neutral-200 dark:bg-neutral-800 w-full" />
+            <div className="h-3 bg-neutral-200 dark:bg-neutral-800 w-5/6" />
           </li>
         ))}
       </ul>

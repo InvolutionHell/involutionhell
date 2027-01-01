@@ -30,13 +30,13 @@ try {
     process.exit(1);
   }
   
-  // Extract version: "pnpm@10.20.0" -> "10.20.0"
+  // 从 packageManager 声明提取指定的 pnpm 版本。
   // The packageManager field format is strictly "package@version"
   // Additional @ symbols are not part of the standard spec
   const parts = packageManager.split('@');
   if (parts.length !== 2) {
     console.error('❌ Error: Invalid packageManager format');
-    console.error(`   Expected format: pnpm@x.y.z (e.g., pnpm@10.20.0)`);
+    console.error(`   Expected format: pnpm@x.y.z (e.g., pnpm@10.34.11)`);
     console.error(`   Actual value: ${packageManager}`);
     console.error(`   Note: The packageManager field should contain exactly one @ separator`);
     process.exit(1);

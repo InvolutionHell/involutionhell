@@ -22,7 +22,8 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
-// Metadata should not need to render any client components or call the backend.
+// 元数据验证不渲染客户端导航或调用后端。
+vi.mock("@/i18n/navigation", () => ({ Link: () => null }));
 vi.mock("@/app/components/Header", () => ({ Header: () => null }));
 vi.mock("@/app/components/Footer", () => ({ Footer: () => null }));
 vi.mock("@/app/components/rank/ContributorRow", () => ({
@@ -90,7 +91,9 @@ describe("public page metadata", () => {
       const props = { params: Promise.resolve({ locale }) };
       const result = await feed(props);
       expect(result.title).toBe((locale === "en" ? en : zh).feed.title);
-      expect(result.description).toContain((locale === "en" ? en : zh).feed.subtitle);
+      expect(result.description).toContain(
+        (locale === "en" ? en : zh).feed.subtitle,
+      );
     }
     expect(
       (await privacy({ params: Promise.resolve({ locale: "en" }) })).title,
