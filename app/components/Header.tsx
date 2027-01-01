@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Link as LocalizedLink } from "@/i18n/navigation";
 import { getTranslations } from "next-intl/server";
 import { ThemeToggle } from "./ThemeToggle";
 import { LocaleToggle } from "./LocaleToggle";
@@ -42,6 +43,15 @@ export async function Header() {
             >
               {t("nav.rank")}
             </Link>
+            <LocalizedLink
+              href="/mcp"
+              className="hover:text-[#CC0000] transition-colors"
+              data-umami-event="navigation_click"
+              data-umami-event-region="header"
+              data-umami-event-label="mcp"
+            >
+              {t("nav.mcp")}
+            </LocalizedLink>
             <Link
               href="/#community"
               className="hover:text-[#CC0000] transition-colors"

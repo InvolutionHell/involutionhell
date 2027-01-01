@@ -21,10 +21,41 @@
     "nav": {
       "docs": "Docs",
       "rank": "Rank",
+      "mcp": "MCP",
       "community": "Community",
       "feed": "Feed",
       "works": "Works",
       "contact": "Contact"
+    }
+  },
+  "mcpConnect": {
+    "eyebrow": "Model Context Protocol · Setup",
+    "title": "MCP Connect",
+    "intro": "Search public Involution Hell documentation in Chinese or English. Choose your client and copy its command or configuration.",
+    "privacy": "This connection is read-only. No sign-in is required. Keep account credentials out of your configuration.",
+    "copy": {
+      "copy": "Copy",
+      "copied": "Copied",
+      "failed": "Copy failed"
+    },
+    "clients": {
+      "label": "Choose a client",
+      "claude-code": "Claude Code",
+      "codex": "Codex CLI",
+      "opencode": "OpenCode",
+      "gemini": "Gemini CLI",
+      "cursor": "Cursor",
+      "vscode": "VS Code (Copilot)",
+      "claude-ai": "claude.ai (Web)",
+      "chatgpt": "ChatGPT (Web, developer mode)"
+    },
+    "blocks": {
+      "cli": "CLI command",
+      "config": "Config file"
+    },
+    "messages": {
+      "claudeAiSteps": "Settings → Connectors → Add custom connector → paste {url}.",
+      "chatgptSteps": "Enable Developer mode → Settings → Connectors → Create → enter {url}."
     }
   },
   "hero": {

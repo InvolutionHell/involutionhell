@@ -4,6 +4,7 @@ import leetcodeSlugMap from "@/generated/leetcode-slug-map.json";
 import { routing } from "@/i18n/routing";
 import { isPoisonedDocsPath } from "@/lib/poisoned-docs-path";
 import { forwardBrowserSession } from "@/lib/browser-session-server";
+import { publicMcpHeaders } from "@/lib/mcp/request";
 
 /**
  * Edge proxy（Next.js 16 旧称 middleware）。
@@ -134,6 +135,12 @@ function bare404(): NextResponse {
 }
 
 export function proxy(req: NextRequest) {
+  // 公开搜索请求在会话桥之前隔离，无需解析浏览器登录状态。
+  if (/^\/api\/mcp(?:\/|$)/.test(req.nextUrl.pathname)) {
+    return NextResponse.next({
+      request: { headers: publicMcpHeaders(req.headers) },
+    });
+  }
   // 会话接口自行校验来源、Cookie 与登录版本，其他业务接口先完成同源会话核对。
   if (/^\/(api|auth|oauth|analytics)(?:\/|$)/.test(req.nextUrl.pathname)) {
     if (req.nextUrl.pathname === "/api/browser-session")
