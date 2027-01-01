@@ -247,3 +247,16 @@ body {
   background-color: var(--color-fd-background);
   border-bottom: 1px solid var(--color-fd-border);
 }
+
+/* 长公式在文档正文内单独横向滚动，保留上下标与根号所需的空间。 */
+@media screen {
+  .prose .katex-display {
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding-block: 0.25em;
+  }
+
+  .prose .katex-display > .katex {
+    min-width: max-content;
+  }
+}

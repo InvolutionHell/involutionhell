@@ -200,6 +200,39 @@ try {
     ]) {
       await go(path, 0);
     }
+    // 用中英文文档中的实际长公式验证小屏布局。整页不能横移，公式本身仍要能滚动读完。
+    const desktop = page.viewportSize();
+    await page.setViewportSize({ width: 375, height: 812 });
+    await go("/docs/learn/ai/multimodal/VAE", 1);
+    const math = await page.evaluate(async () => {
+      await document.fonts.ready;
+      const formulas = document.querySelectorAll(".prose .katex-display");
+      let wide = 0;
+      let scrollable = 0;
+      for (const block of formulas) {
+        if (block.scrollWidth <= block.clientWidth + 1) continue;
+        wide++;
+        block.scrollLeft = block.scrollWidth;
+        if (
+          ["auto", "scroll"].includes(getComputedStyle(block).overflowX) &&
+          block.scrollLeft + block.clientWidth >= block.scrollWidth - 1
+        )
+          scrollable++;
+        block.scrollLeft = 0;
+      }
+      return {
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+        errors: document.querySelectorAll(".katex-error").length,
+        wide,
+        scrollable,
+      };
+    });
+    assert.equal(math.errors, 0);
+    assert.ok(math.overflow <= 1, "长公式撑宽了移动端文档");
+    assert.ok(math.wide > 0, "未覆盖超出正文宽度的公式");
+    assert.equal(math.scrollable, math.wide, "公式末尾无法横向滚动查看");
+    await page.setViewportSize(desktop);
+
     await go("/docs/career/interview-prep/bq", 1);
     await page.locator(".aui-modal-button").first().click();
     await page
@@ -280,7 +313,7 @@ try {
     await ctx.close();
     console.log(
       lang +
-        " 敏感入口及菜单进入的设置页无统计，公开页 GA、Umami 各请求和执行一次，文档助手、CSP 动态执行和封面回退验证通过。",
+        " 敏感入口及菜单进入的设置页无统计，公开页 GA、Umami 各请求和执行一次，移动端公式、文档助手、CSP 动态执行和封面回退验证通过。",
     );
   }
 } finally {
