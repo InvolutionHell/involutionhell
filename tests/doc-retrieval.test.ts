@@ -56,7 +56,17 @@ vi.mock("@/lib/source", () => ({
       });
       return [
         page("graph", "最短路径", "graph.mdx"),
-        page("algebra", "线性代数 (Linear Algebra)", "algebra.mdx"),
+        page(
+          "algebra",
+          "线性代数 (Linear Algebra)",
+          "algebra.mdx",
+          false,
+          "矩阵方法与例题",
+        ),
+        page("dynamic", "动态规划 (Dynamic Programming)", "dynamic.mdx"),
+        page("greedy", "贪心算法", "greedy.mdx"),
+        page("binary", "二分查找 (Binary Search)", "binary.mdx"),
+        page("noise", "快速检索", "noise.mdx", false, "栏目排序与入门模板"),
         page("deep", "深度学习", "deep.mdx"),
         page("other", "深度优先搜索", "dfs.mdx"),
         page("rank", "Page Rank", "rank.en.mdx"),
@@ -231,6 +241,50 @@ describe("文档助手跨页检索", () => {
         slug: "behavior",
       }),
     ).toEqual([]);
+  });
+
+  it.each([
+    ["线性代数怎么学？", "algebra"],
+    ["怎么学线性代数？", "algebra"],
+    ["动态规划怎么入门？", "dynamic"],
+    ["二分查找模板", "binary"],
+    ["线性代数 矩阵", "algebra"],
+  ])(
+    "按原问题中的概念检索，不跨越空格或请求用语拼词：%s",
+    async (text, slug) => {
+      const docs = await retrieveDocs(question(text), { locale: "zh" });
+      expect(docs[0]?.url).toBe("/zh/docs/" + slug);
+      expect(docs.some((doc) => doc.url.endsWith("/noise"))).toBe(false);
+    },
+  );
+
+  it("并列中文主题分别保留证据，排除当前文档", async () => {
+    const text = question("动态规划和贪心");
+    const refs = await retrieveDocs(text, { locale: "zh" });
+    expect(refs.map((ref) => ref.url).sort()).toEqual([
+      "/zh/docs/dynamic",
+      "/zh/docs/greedy",
+    ]);
+    const others = await retrieveDocs(text, { locale: "zh", slug: "dynamic" });
+    expect(others.map((ref) => ref.url)).toEqual(["/zh/docs/greedy"]);
+  });
+
+  it("完整短语仍排除分散命中的词，也不把请求用语当成主题", async () => {
+    for (const text of ["快速排序怎么学？", "快速排序模板", "请介绍快速排序"]) {
+      expect(await retrieveDocs(question(text)), text).toEqual([]);
+    }
+  });
+
+  it("无效的当前文档地址不影响检索或清除已建立的索引", async () => {
+    const text = question("最短路径");
+    const expected = await retrieveDocs(text);
+    expect(expected).toHaveLength(1);
+    const count = vi.mocked(source.getPages).mock.calls.length;
+    for (const slug of ["%xx", "a/%2F", "\ud800"]) {
+      expect(await retrieveDocs(text, { slug })).toEqual(expected);
+    }
+    expect(await retrieveDocs(text)).toEqual(expected);
+    expect(source.getPages).toHaveBeenCalledTimes(count);
   });
 
   it("保留概念中的学习二字，避免检索范围变成单独的深度", async () => {

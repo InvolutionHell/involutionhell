@@ -16,7 +16,12 @@ function safeSegments(parts: string[]) {
   try {
     return parts.every((segment) => {
       const part = decodeURIComponent(segment);
-      return part && part !== "." && part !== ".." && !/[\\/?#]/.test(part);
+      return (
+        part &&
+        part !== "." &&
+        part !== ".." &&
+        !/[\\/?#\ud800-\udfff]/u.test(part)
+      );
     });
   } catch {
     return false;
@@ -177,15 +182,41 @@ function queryTerms(text: string, locale: Locale, hasPage: boolean) {
     topic,
   );
   const terms = new Set<string>();
-  for (const { isWordLike, segment } of tokens) {
+  const groups: string[][] = [];
+  let end = -1;
+  for (const { isWordLike, segment, index } of tokens) {
     if (!isWordLike || stopWords.has(segment)) continue;
     if (topic !== query && pageWords.has(segment)) continue;
     // “学习”在“机器学习”等概念中是关键词，只去除开头的请求动词。
     if (!terms.size && (segment === "学" || segment === "学习")) continue;
+    // “线性代数怎么学”中的动词不属于标题，保留“深度学习”等词内的“学习”。
+    if (locale === "zh") {
+      if (/^(?:和|与|及|或|以及|还是)$/.test(segment)) continue;
+      if (
+        /^(?:学|学习|入门|准备)$/.test(segment) &&
+        /(?:怎么|如何)\s*$/.test(topic.slice(0, index))
+      )
+        continue;
+      if (
+        segment === "模板" &&
+        terms.size &&
+        !topic.slice(index + segment.length).match(/[\p{L}\p{N}]/u)
+      )
+        continue;
+    }
+    // 按原问句的位置分组，空格、并列词和已过滤的问句用语都不能被跨过。
+    if (end !== index) groups.push([]);
+    groups[groups.length - 1].push(segment);
+    end = index + segment.length;
     terms.add(segment);
     if (terms.size === 10) break;
   }
-  return { topic, terms: [...terms] };
+  const separate =
+    locale === "zh" &&
+    groups.length >= 2 &&
+    groups.length <= 3 &&
+    groups.every((group) => /^\p{Script=Han}{2,}$/u.test(group.join("")));
+  return { topic, terms: [...terms], groups: separate ? groups : [] };
 }
 
 // 英文缩写按完整词计算，避免把 training 中的两个字母算作 AI 命中。
@@ -204,8 +235,10 @@ export function selectReferences(
   slug?: string,
   terms: string[] = [],
   requested?: string,
+  question?: string,
 ) {
-  const current = docPathname(typeof slug === "string" ? slug.split("/") : []);
+  const parts = typeof slug === "string" ? slug.split("/") : [];
+  const current = safeSegments(parts) ? docPathname(parts) : "";
   const pages = new Map<string, Reference>();
   const headings = new Map<string, string[]>();
   const prefix = "/" + locale + "/docs/";
@@ -242,7 +275,8 @@ export function selectReferences(
   const phrase =
     terms.length >= 2 &&
     terms.length <= 3 &&
-    terms.every((t) => /^\p{Script=Han}+$/u.test(t))
+    terms.every((t) => /^\p{Script=Han}+$/u.test(t)) &&
+    (question === undefined || question.includes(terms.join("")))
       ? terms.join("")
       : "";
   const ranked = [...pages.values()].map((ref) => {
@@ -290,41 +324,43 @@ export async function retrieveDocs(
   try {
     const text = questionText(messages);
     if (!text) return [];
-    const { terms, topic } = queryTerms(text, locale, !!context?.slug);
+    const { terms, topic, groups } = queryTerms(text, locale, !!context?.slug);
     if (!terms.length) return [];
     const { search, titles } = indexFor(locale);
-    const hits = await search(terms.join(" "));
+    const searches = groups.length ? groups : [terms];
+    const results = await Promise.all(
+      searches.map((words) => search(words.join(" "))),
+    );
     for (const name of [text, requestedTitle(text)]) {
       const matches = titles.get(name.toLowerCase());
       if (!matches) continue;
       return selectReferences(matches, locale, context?.slug, [], name);
     }
-    const exact =
-      titles.get(terms.join(" ")) ?? titles.get(terms.join("")) ?? [];
-    const refs = selectReferences(
-      [...exact, ...hits],
-      locale,
-      context?.slug,
-      terms,
-    );
-    // “行为面怎么准备”分成“行为 / 面 / 准备”。只采纳原句中连续且恰好是站内标题的词组，
-    // 不用“行为面准备”过滤掉真命中，也不降低其他文档的关键词门槛。
-    if (
-      refs.length === 0 &&
-      terms.length === 3 &&
-      terms.every((word) => /^\p{Script=Han}+$/u.test(word))
-    ) {
-      for (const name of [
-        terms.slice(0, 2).join(""),
-        terms.slice(1).join(""),
-      ]) {
-        if (!topic.includes(name)) continue;
-        const titleHits = titles.get(name);
-        if (titleHits)
-          return selectReferences(titleHits, locale, context?.slug, [name]);
+    // 至多查三个中文主题。每个主题先取一项，再补足空位，避免长文挤掉并列概念。
+    const ranked = searches.map((words, i) => {
+      const joined = words.join("");
+      const exact =
+        titles.get(words.join(" ")) ??
+        (topic.includes(joined) ? titles.get(joined) : undefined) ??
+        [];
+      return selectReferences(
+        [...exact, ...results[i]],
+        locale,
+        context?.slug,
+        words,
+        undefined,
+        topic,
+      );
+    });
+    if (ranked.length === 1) return ranked[0];
+    const unique = new Map<string, Reference>();
+    for (let i = 0; i < 3; i++) {
+      for (const refs of ranked) {
+        const ref = refs[i];
+        if (ref && !unique.has(ref.url)) unique.set(ref.url, ref);
       }
     }
-    return refs;
+    return [...unique.values()].slice(0, 3);
   } catch {
     // 索引构建失败不能中断对话，下次允许重建。日志不写入问题、密钥或文档原文。
     indexes.delete(locale);

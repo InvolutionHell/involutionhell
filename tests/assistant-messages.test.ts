@@ -4,7 +4,10 @@ import {
   chatPayload,
   suggestionMessages,
   inlineAttachment,
+  MAX_ASSISTANT_BYTES,
 } from "@/lib/ai/assistant-messages";
+import { assistantRequest } from "@/lib/ai/assistant-request";
+import { MAX_ATTACHMENT_BYTES } from "@/lib/ai/attachment-policy";
 
 const image = {
   type: "file",
@@ -22,6 +25,17 @@ const question = (
 });
 const size = (v: unknown) =>
   new TextEncoder().encode(JSON.stringify(v)).byteLength;
+
+function withAttachments(...sizes: number[]) {
+  const message = question("1", "附件问题");
+  message.parts.unshift(
+    ...sizes.map((bytes) => ({
+      ...image,
+      url: "data:image/png;base64," + Buffer.alloc(bytes).toString("base64"),
+    })),
+  );
+  return message;
+}
 
 describe("助手发送给模型的历史", () => {
   it("正常多轮对话保持顺序，保留最近的合规附件", () => {
@@ -53,6 +67,28 @@ describe("助手发送给模型的历史", () => {
     const payload = chatPayload([invalid, next], {}, 180);
     expect(payload?.messages.at(-1)).toEqual(next);
     expect(size(payload)).toBeLessThanOrEqual(180);
+  });
+  it("整包未满 16 MiB 时，当轮附件超出 10 MiB 一字节也要拒绝", () => {
+    const messages = [withAttachments(MAX_ATTACHMENT_BYTES + 1)];
+    expect(size({ messages })).toBeLessThan(MAX_ASSISTANT_BYTES);
+    expect(assistantRequest.safeParse({ messages }).success).toBe(false);
+    expect(chatPayload(messages, {}) === null).toBe(true);
+  });
+  it("多文件合计刚好 10 MiB 时原样保留，服务端校验通过", () => {
+    const half = MAX_ATTACHMENT_BYTES / 2;
+    const payload = chatPayload([withAttachments(half, half)], {});
+    expect(payload?.messages[0].parts).toHaveLength(3);
+    expect(assistantRequest.safeParse(payload).success).toBe(true);
+  });
+  it("多文件合计超限只移除历史附件，保留原文且下一轮仍可带图提问", () => {
+    const half = MAX_ATTACHMENT_BYTES / 2;
+    const history = withAttachments(half, half + 1);
+    const next = question("2", "下一轮", image);
+    const payload = chatPayload([history, next], {});
+    expect(assistantRequest.safeParse(payload).success).toBe(true);
+    expect(payload?.messages).toEqual([question("1", "附件问题"), next]);
+    expect(history.parts).toHaveLength(3);
+    expect(chatPayload([history], {}) === null).toBe(true);
   });
   it("不支持的附件不能滞留在下一轮网络请求", () => {
     const invalid: UIMessage = {

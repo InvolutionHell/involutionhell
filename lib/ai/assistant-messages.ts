@@ -1,7 +1,9 @@
 import type { UIMessage } from "ai";
 import {
+  inlineBytes,
   isAllowedAttachment,
   isImageAttachment,
+  MAX_ATTACHMENT_BYTES,
   MAX_ATTACHMENT_NAME,
 } from "./attachment-policy";
 
@@ -47,22 +49,38 @@ export function chatPayload(
   ) {
     const { id, role, parts } = messages[i];
     const current = i === messages.length - 1;
-    const supported = parts.filter(
-      (p) => p.type === "text" || p.type === "file",
-    );
-    const safe = supported.filter(
-      (p) =>
-        p.type === "text" ||
-        (inlineAttachment(p) &&
-          (p.filename?.length ?? 0) <= MAX_ATTACHMENT_NAME),
-    );
-    if (current && safe.length !== supported.length) return null;
+    const safe = [];
+    const text = [];
+    let attachmentBytes = 0;
+    for (const part of parts) {
+      if (part.type === "text") {
+        text.push(part);
+        safe.push(part);
+        continue;
+      }
+      if (part.type !== "file" || attachmentBytes > MAX_ATTACHMENT_BYTES)
+        continue;
+      if (
+        (part.filename?.length ?? 0) > MAX_ATTACHMENT_NAME ||
+        !inlineAttachment(part)
+      ) {
+        if (current) return null;
+        continue;
+      }
+      attachmentBytes += inlineBytes(part.url);
+      safe.push(part);
+    }
 
-    let outgoing = { id, role, parts: safe };
-    let size = bytes(outgoing) + (selected.length ? 1 : 0);
-    if (!current && (size > remaining || safe.length > 128)) {
-      outgoing = { id, role, parts: safe.filter((p) => p.type === "text") };
-      size = bytes(outgoing) + (selected.length ? 1 : 0);
+    // 单条消息按附件原始字节累计，先剔除超限的历史附件，再计算整包编码大小。
+    const overLimit =
+      attachmentBytes > MAX_ATTACHMENT_BYTES || safe.length > 128;
+    if (current && overLimit) return null;
+    const separator = selected.length ? 1 : 0;
+    const outgoing = { id, role, parts: overLimit ? text : safe };
+    let size = bytes(outgoing) + separator;
+    if (!current && size > remaining && outgoing.parts.length > text.length) {
+      outgoing.parts = text;
+      size = bytes(outgoing) + separator;
     }
     if (size > remaining || outgoing.parts.length > 128) {
       if (current) return null;
