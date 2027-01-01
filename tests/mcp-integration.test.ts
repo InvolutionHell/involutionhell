@@ -45,6 +45,7 @@ it("无状态端点不会在 GET 中创建会话", async () => {
     new Request(endpoint, { headers: { accept: "text/event-stream" } }),
   );
   expect(response.status).toBe(405);
+  expect(response.headers.get("allow")).toBe("POST, OPTIONS");
   expect(response.headers.has("mcp-session-id")).toBe(false);
 });
 

@@ -31,6 +31,15 @@ describe("公开搜索连接配置", () => {
     },
   );
 
+  it.each(["null", "file:///local", "data:text/plain,example"])(
+    "来源 %s 不具备 HTTP 地址时回退到公开站点",
+    (origin) => {
+      expect(buildMcpClientSnippets("codex", origin)).toEqual(
+        buildMcpClientSnippets("codex"),
+      );
+    },
+  );
+
   it("不同客户端的配置字段保持各自约定", () => {
     const url = "https://involutionhell.com/api/mcp";
     for (const [id, key, detail] of [

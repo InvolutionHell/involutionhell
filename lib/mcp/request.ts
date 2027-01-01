@@ -40,10 +40,13 @@ export function publicMcpHeaders(input: Headers): Headers {
   return headers;
 }
 
-export function publicMcpRequest(request: Request, body?: string): Request {
+function publicMcpRequest(request: Request, body: string): Request {
+  const headers = publicMcpHeaders(request.headers);
+  // 原始字节数已在读取时校验。解码会移除 UTF-8 字节序标记，不能沿用旧长度。
+  headers.delete("content-length");
   return new Request(new URL("/api/mcp", request.url), {
     method: request.method,
-    headers: publicMcpHeaders(request.headers),
+    headers,
     credentials: "omit",
     signal: request.signal,
     body,

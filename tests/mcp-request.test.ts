@@ -69,7 +69,7 @@ describe("MCP request boundary", () => {
     expect(response.headers.get("access-control-allow-origin")).toBe(site);
     expect(response.headers.get("vary")).toContain("Origin");
     expect(response.headers.get("access-control-allow-methods")).toBe(
-      "GET, POST, OPTIONS",
+      "POST, OPTIONS",
     );
     expect(response.headers.get("access-control-allow-headers")).toBe(
       "content-type, accept, mcp-protocol-version, mcp-method, mcp-name",
@@ -153,37 +153,54 @@ describe("MCP request boundary", () => {
     }
   });
 
-  it.each(["GET", "POST"])(
-    "%s 在路由层再次隔离账号，响应不包含会话设置",
-    async (method) => {
-      const request = new Request(endpoint + "?from=docs", {
-        method,
-        headers,
-        body:
-          method === "POST"
-            ? JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" })
-            : undefined,
-      });
-      const response = await (method === "GET" ? GET : POST)(request);
-      expect(await response.json()).toEqual({
-        url: endpoint,
-        credentials: "omit",
-        headers: {
-          accept: headers.accept,
-          "content-type": "application/json",
-          "mcp-protocol-version": "2025-06-18",
-          "mcp-method": "tools/call",
-          "mcp-name": "search",
-          "x-forwarded-for": "192.0.2.3",
-        },
-      });
+  it.each(Object.entries({ GET, DELETE, HEAD, PUT, PATCH }))(
+    "%s 仅声明实际支持的方法，不将会话交给协议处理器",
+    async (method, handle) => {
+      const response = await handle(new Request(endpoint, { method, headers }));
+      expect(response.status).toBe(405);
+      expect(response.headers.get("allow")).toBe("POST, OPTIONS");
       expect(response.headers.has("set-cookie")).toBe(false);
-      expect(response.headers.has("access-control-allow-origin")).toBe(false);
-      expect(response.headers.has("access-control-allow-credentials")).toBe(
-        false,
-      );
+      expect(response.body).toBeNull();
     },
   );
+
+  it("POST 在路由层再次隔离账号，响应不包含会话设置", async () => {
+    const request = new Request(endpoint + "?from=docs", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+    });
+    const response = await POST(request);
+    expect(await response.json()).toEqual({
+      url: endpoint,
+      credentials: "omit",
+      headers: {
+        accept: headers.accept,
+        "content-type": "application/json",
+        "mcp-protocol-version": "2025-06-18",
+        "mcp-method": "tools/call",
+        "mcp-name": "search",
+        "x-forwarded-for": "192.0.2.3",
+      },
+    });
+    expect(response.headers.has("set-cookie")).toBe(false);
+    expect(response.headers.has("access-control-allow-origin")).toBe(false);
+    expect(response.headers.has("access-control-allow-credentials")).toBe(
+      false,
+    );
+  });
+
+  it("解码后重新构造正文，不沿用请求原始字节数", async () => {
+    const body = "\uFEFF{}";
+    const handler = createMcpPostHandler(async (request) =>
+      Response.json({
+        text: await request.text(),
+        length: request.headers.get("content-length"),
+      }),
+    );
+    const response = await handler(post(body, { "content-length": "5" }));
+    expect(await response.json()).toEqual({ text: "{}", length: null });
+  });
 
   it("rejects JSON-RPC batches", async () => {
     const handler = vi.fn(() => Response.json({ ok: true }));

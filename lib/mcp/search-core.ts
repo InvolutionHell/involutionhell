@@ -90,8 +90,8 @@ export function extractSnippet(
 }
 
 export function toAbsoluteSiteUrl(path: string): string {
-  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
-  return new URL(normalizedPath, SITE_ORIGIN).toString();
+  // 始终先固定站点，再拼接路径，避免双斜杠被解释成其他主机。
+  return new URL(`${SITE_ORIGIN}/${path.replace(/^[\\/]+/, "")}`).href;
 }
 
 export async function createSearchShard(
@@ -130,9 +130,9 @@ export async function createSearchShard(
         ),
       },
     });
-    let sequence = 0;
+    // 路径只用于页面分组。记录编号独立分配，避免段落和带数字后缀的文章重名。
     records.push({
-      id: page.id,
+      id: String(records.length),
       page_id: page.id,
       type: "page",
       url: page.url,
@@ -140,7 +140,7 @@ export async function createSearchShard(
     });
     if (page.description) {
       records.push({
-        id: `${page.id}-${sequence++}`,
+        id: String(records.length),
         page_id: page.id,
         type: "text",
         url: page.url,
@@ -149,7 +149,7 @@ export async function createSearchShard(
     }
     for (const heading of page.structuredData.headings) {
       records.push({
-        id: `${page.id}-${sequence++}`,
+        id: String(records.length),
         page_id: page.id,
         type: "heading",
         url: `${page.url}#${heading.id}`,
@@ -158,7 +158,7 @@ export async function createSearchShard(
     }
     for (const content of page.structuredData.contents) {
       records.push({
-        id: `${page.id}-${sequence++}`,
+        id: String(records.length),
         page_id: page.id,
         type: "text",
         url: content.heading ? `${page.url}#${content.heading}` : page.url,

@@ -71,6 +71,31 @@ describe("MCP search core", () => {
     expect(snippet.length).toBeLessThan(300);
   });
 
+  it("相邻文档的数字后缀不会和页面内的记录编号冲突", async () => {
+    const page = fixture[0]!;
+    const next = {
+      ...page,
+      id: `${page.id}-0`,
+      url: `${page.url}-0`,
+      title: "数组进阶",
+    };
+    const shard = await createSearchShard([page, next], "zh");
+    const results = await searchShard(shard, "数组", 2);
+    expect(results.map((item) => item.url).sort()).toEqual([
+      toAbsoluteSiteUrl(page.url),
+      toAbsoluteSiteUrl(next.url),
+    ]);
+  });
+
+  it.each(["//docs/example", "\\\\docs/example", "/\\docs/example"])(
+    "保留站内路径并拒绝把 %s 解析成其他主机",
+    (path) => {
+      expect(toAbsoluteSiteUrl(path)).toBe(
+        "https://involutionhell.com/docs/example",
+      );
+    },
+  );
+
   it("builds absolute site URLs", () => {
     expect(toAbsoluteSiteUrl("docs/example")).toBe(
       "https://involutionhell.com/docs/example",

@@ -40,11 +40,26 @@ function config(detail: string, value: object | string): McpSnippetBlock {
   };
 }
 
+const PUBLIC_ORIGIN = "https://involutionhell.com";
+
+function endpoint(origin: string): string {
+  let base = PUBLIC_ORIGIN;
+  try {
+    const value = new URL(origin);
+    if (value.protocol === "https:" || value.protocol === "http:") {
+      base = value.origin;
+    }
+  } catch {
+    // 沙箱页面可能没有有效的源，继续使用公开站点。
+  }
+  return new URL("/api/mcp", base).href;
+}
+
 export function buildMcpClientSnippets(
   client: McpClientId,
-  origin = "https://involutionhell.com",
+  origin = PUBLIC_ORIGIN,
 ): McpSnippetBlock[] {
-  const url = new URL("/api/mcp", new URL(origin).origin).href;
+  const url = endpoint(origin);
   const http = { type: "http", url };
   switch (client) {
     case "claude-code":
