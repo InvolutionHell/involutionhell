@@ -4,13 +4,17 @@ set -euo pipefail
 umask 077
 here=$(cd -- "$(dirname -- "$0")" && pwd -P)
 sha=$1
+job=$2
 [[ $sha =~ ^[0-9a-f]{40}$ && $(id -u) != 0 ]]
+[[ $job == "${PWD##*/}" && $job =~ ^ih-build-${sha:0:12}-[0-9a-f]{32}$ ]]
 [[ -d source/.git && ! -L source/.git && ! -e cache && ! -e image.id ]]
 test "$(git -C source rev-parse HEAD)" = "$sha"
 test -z "$(git -C source status --porcelain --ignored)"
 mkdir cache
 # 构建镜像含 Git，读取只读历史以便生成文档更新日期和 RSS。运行镜像只含独立产物。
-docker run --rm --init --name "ih-build-$sha" \
+# 标记和完整容器 ID 留在挂载范围之外。启动中断且没有 ID 时不能假定守护进程已放弃创建。
+: > launching
+docker run --rm --init --name "$job" --label "io.involutionhell.build=$job" --cidfile "$PWD/build.cid" \
   --user "$(id -u):$(id -g)" --cpus=2.15 --memory=7950m --memory-swap=8450m \
   --cap-drop ALL --security-opt no-new-privileges --pids-limit=650 \
   --mount "type=bind,src=$PWD/source,dst=/app" \
@@ -38,6 +42,7 @@ docker run --rm --init --name "ih-build-$sha" \
       if test -f "$script"; then node "$script"; fi
     done
   '
+rm -- launching
 # 只打包三处静态或可执行产物。Dockerfile 来自已安装的控制器。
 for part in source/.next source/.next/standalone source/.next/static source/public; do
   [[ -d $part && ! -L $part ]]

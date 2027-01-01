@@ -32,6 +32,16 @@ class RuntimeTests(unittest.TestCase):
     def test_matching_template(self):
         self.assertEqual(self.read(), (self.sha, True, 0))
 
+    def test_missing_or_null_labels_and_security_options_block_release(self):
+        for section, field in [("Config", "Labels"), ("HostConfig", "SecurityOpt")]:
+            for missing in (True, False):
+                with self.subTest(field=field, missing=missing):
+                    updated = dict(self.live[section], **{field: None})
+                    if missing:
+                        del updated[field]
+                    with patch.dict(self.live, {section: updated}), self.assertRaises(ReleaseBlocked):
+                        self.read()
+
     def test_extra_settings_are_not_dropped(self):
         for key, value in [("Env", ["CUSTOM=example"]), ("Cmd", ["example"])]:
             with self.subTest(key):

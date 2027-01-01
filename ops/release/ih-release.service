@@ -17,6 +17,7 @@ Environment=PATH=/usr/local/bin:/usr/bin:/bin
 ExecStart=/usr/bin/python3 -Bu /opt/ih-release/ops/release/deploy.py run
 UMask=0077
 TimeoutStartSec=60min
+TimeoutStopSec=90s
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectHome=true
