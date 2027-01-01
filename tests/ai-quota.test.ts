@@ -1,31 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatQuota, DAY, MINUTE } from "@/lib/ai/chat-quota";
 
-const { call, construct, redis } = vi.hoisted(() => ({
+const { call, redis } = vi.hoisted(() => ({
   call: vi.fn(),
-  construct: vi.fn(),
   redis: vi.fn(),
-}));
-vi.mock("@upstash/ratelimit", () => ({
-  Ratelimit: class {
-    static slidingWindow(count: number, window: string) {
-      return { count, window };
-    }
-    readonly prefix: string;
-    constructor(options: { prefix: string }) {
-      construct(options);
-      this.prefix = options.prefix;
-    }
-    limit(address: string) {
-      return call(this.prefix, address);
-    }
-  },
 }));
 vi.mock("@upstash/redis", () => ({
   Redis: class {
     constructor(options: unknown) {
       redis(options);
     }
+    eval = call;
   },
 }));
 
@@ -38,16 +23,7 @@ function configured() {
   vi.stubEnv("UPSTASH_REDIS_REST_URL", "https://redis.invalid");
   vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "test-only");
 }
-function accepted() {
-  return {
-    success: true,
-    remaining: 99,
-    limit: 100,
-    reset: Date.now() + DAY,
-    pending: Promise.resolve(),
-  };
-}
-const denied = () => ({ ...accepted(), success: false, remaining: 0 });
+const accepted = () => [4, 99];
 
 describe("进程内精确滑动窗口", () => {
   it("分钟窗口随最早的计数释放，拒绝不会延长窗口", () => {
@@ -242,63 +218,88 @@ describe("聊天和建议的服务端限流", () => {
     expect(redis).toHaveBeenCalledWith({
       url: "https://second.invalid",
       token: "other",
+      retry: { retries: 0 },
+      signal: expect.any(Function),
+      enableAutoPipelining: false,
     });
-    expect(construct).toHaveBeenCalledWith(
-      expect.objectContaining({
-        timeout: 1500,
-        analytics: false,
-        limiter: { count: 10, window: "60 s" },
-      }),
+    // 同一人本分钟与当天的当前、前一窗口都由一条脚本命令处理。
+    const minute = Math.floor(Date.now() / MINUTE);
+    const day = Math.floor(Date.now() / DAY);
+    expect(call).toHaveBeenCalledTimes(1);
+    expect(call).toHaveBeenCalledWith(
+      expect.any(String),
+      [
+        "ratelimit:chat:text:192.0.2.1:" + minute,
+        "ratelimit:chat:text:192.0.2.1:" + (minute - 1),
+        "ratelimit:chat:daily:192.0.2.1:" + day,
+        "ratelimit:chat:daily:192.0.2.1:" + (day - 1),
+      ],
+      [Date.now(), MINUTE, 10, DAY, 100],
     );
   });
 
-  it("日限明确拒绝时，分钟服务异常不能覆盖拒绝，日志不带故障详情", async () => {
+  it.each([
+    { response: [-2, -1], limit: 100, reset: DAY },
+    { response: [-1, -2], limit: 5, reset: MINUTE },
+    { response: [-1, -1], limit: 100, reset: DAY },
+    { response: [-1, "bad"], limit: 5, reset: MINUTE },
+  ])(
+    "一档异常不覆盖拒绝，多档拒绝取更晚恢复时间 $response",
+    async ({ response, limit, reset }) => {
+      configured();
+      call.mockResolvedValueOnce(response);
+      const { limitChat } = await import("@/lib/rate-limit");
+      expect(await limitChat(request(), true)).toEqual({
+        success: false,
+        limit,
+        remaining: 0,
+        reset: Date.now() + reset,
+      });
+      expect(call).toHaveBeenCalledOnce();
+      expect(call.mock.calls[0][1][0]).toContain("ratelimit:chat:image:");
+      expect(call.mock.calls[0][1][2]).toContain("ratelimit:chat:daily:");
+      expect(console.warn).toHaveBeenCalledTimes(
+        response.includes(-2) || response.includes("bad") ? 1 : 0,
+      );
+    },
+  );
+
+  it("两档均放行时只报告最少的剩余额度，最后一个名额仍能使用", async () => {
     configured();
-    call
-      .mockRejectedValueOnce(new Error("private-detail"))
-      .mockResolvedValueOnce(denied());
+    call.mockResolvedValueOnce([8, 0]).mockResolvedValueOnce([0, 98]);
     const { limitChat } = await import("@/lib/rate-limit");
-    expect(await limitChat(request(), true)).toMatchObject({
-      success: false,
-      limit: 100,
+    expect(await limitChat(request())).toEqual({
+      success: true,
       remaining: 0,
+      limit: 100,
+      reset: Date.now() + DAY,
     });
-    expect(call).toHaveBeenCalledWith("ratelimit:chat:image", "192.0.2.1");
-    expect(call).toHaveBeenCalledWith("ratelimit:chat:daily", "192.0.2.1");
-    expect(console.warn).toHaveBeenCalledOnce();
-    expect(JSON.stringify(vi.mocked(console.warn).mock.calls)).not.toContain(
-      "private-detail",
-    );
-  });
-
-  it("远端分钟拒绝与日限超时同时发生时仍然拒绝", async () => {
-    configured();
-    call
-      .mockResolvedValueOnce({ ...denied(), limit: 10 })
-      .mockResolvedValueOnce({ ...accepted(), reason: "timeout" });
-    const { limitChat } = await import("@/lib/rate-limit");
-    expect(await limitChat(request())).toMatchObject({
-      success: false,
+    expect(await limitChat(request())).toEqual({
+      success: true,
+      remaining: 0,
       limit: 10,
+      reset: Date.now() + MINUTE,
     });
   });
 
-  it("超时、分析上报失败、远端掉线或恢复都不会清空本机窗口", async () => {
+  it("超时、响应格式异常或掉线时保留本机窗口，日志不含故障详情", async () => {
     configured();
     call
       .mockImplementation(accepted)
-      .mockImplementationOnce(() => ({
-        ...accepted(),
-        pending: Promise.reject(new Error("unavailable")),
-      }))
-      .mockResolvedValueOnce({ ...accepted(), reason: "timeout" })
-      .mockRejectedValueOnce(new Error("offline"));
+      .mockRejectedValueOnce(new Error("private-detail"))
+      .mockRejectedValueOnce(new DOMException("timeout", "TimeoutError"))
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([NaN, -2]);
     const { limitChat } = await import("@/lib/rate-limit");
     for (let i = 0; i < 10; i++)
       expect((await limitChat(request())).success).toBe(true);
     expect((await limitChat(request())).success).toBe(false);
-    expect(call).toHaveBeenCalledTimes(20);
+    expect(call).toHaveBeenCalledTimes(10);
     expect(console.warn).toHaveBeenCalledOnce();
+    expect(JSON.stringify(vi.mocked(console.warn).mock.calls)).not.toContain(
+      "private-detail",
+    );
     vi.advanceTimersByTime(MINUTE);
     expect((await limitChat(request())).success).toBe(true);
   });
@@ -309,12 +310,7 @@ describe("聊天和建议的服务端限流", () => {
       configured();
       const { limitChat } = await import("@/lib/rate-limit");
       const count = image ? 5 : 10;
-      call.mockImplementation((prefix: string) => {
-        if (prefix.endsWith("daily"))
-          return image ? denied() : { ...accepted(), reason: "timeout" };
-        if (image) throw new Error("offline");
-        return { ...denied(), limit: count, reset: Date.now() + MINUTE };
-      });
+      call.mockResolvedValue(image ? [-2, -1] : [-1, -2]);
       for (let minute = 0; minute < 100 / count; minute++) {
         for (let i = 0; i < count; i++)
           expect((await limitChat(request(), image)).success).toBe(false);
@@ -331,8 +327,8 @@ describe("聊天和建议的服务端限流", () => {
   it("同毫秒交错返回时只撤销被拒的请求，处理中仍占用额度", async () => {
     configured();
     const { limitChat } = await import("@/lib/rate-limit");
-    let finish!: (value: ReturnType<typeof denied>) => void;
-    const slow = new Promise<ReturnType<typeof denied>>((resolve) => {
+    let finish!: (value: number[]) => void;
+    const slow = new Promise<number[]>((resolve) => {
       finish = resolve;
     });
     call.mockImplementation(accepted).mockImplementationOnce(() => slow);
@@ -340,8 +336,8 @@ describe("聊天和建议的服务端限流", () => {
     for (let i = 0; i < 9; i++)
       expect((await limitChat(request())).success).toBe(true);
     expect((await limitChat(request())).success).toBe(false);
-    expect(call).toHaveBeenCalledTimes(20);
-    finish({ ...denied(), limit: 10 });
+    expect(call).toHaveBeenCalledTimes(10);
+    finish([-1, 99]);
     expect((await first).success).toBe(false);
     expect(await limitChat(request())).toMatchObject({
       success: true,

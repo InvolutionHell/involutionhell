@@ -71,6 +71,10 @@ jobs:
       - name: 运行回归测试
         run: pnpm test --maxWorkers=2
 
+      - name: 在隔离的 Redis 中校验分钟和日额度
+        timeout-minutes: 3
+        run: pnpm exec tsx scripts/verify-redis-quota.ts
+
       - name: 检查代码和类型
         run: |
           pnpm lint
