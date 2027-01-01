@@ -66,6 +66,27 @@ describe("/api/suggestions 模型选择", () => {
     );
   });
 
+  it("不支持的角色和附件不会触发生成或写入缓存", async () => {
+    for (const entry of [
+      { role: "system", content: "fixture" },
+      {
+        role: "user",
+        parts: [
+          {
+            type: "file",
+            mediaType: "image/png",
+            url: "https://files.invalid/example.png",
+          },
+        ],
+      },
+    ]) {
+      const result = await post({ messages: [entry] });
+      expect(result.status).toBe(400);
+    }
+    expect(generateText).not.toHaveBeenCalled();
+    expect(unstableCache).not.toHaveBeenCalled();
+  });
+
   it("包含用户原话的追问不进入公共缓存", async () => {
     await post({
       messages: [

@@ -1,57 +1,74 @@
-import { streamText, UIMessage, convertToModelMessages } from "ai";
-import { getModel, requiresApiKey, type AIProvider } from "@/lib/ai/models";
-import { buildSystemMessage } from "@/lib/ai/prompt";
-import { source } from "@/lib/source";
-import { routing } from "@/i18n/routing";
-import { hasLocale } from "next-intl";
+import { streamText, convertToModelMessages } from "ai";
+import {
+  assistantRequest,
+  readAssistantBody,
+} from "@/lib/ai/assistant-request";
+import { getModel, requiresApiKey } from "@/lib/ai/models";
+import { buildUserContext, systemMessage } from "@/lib/ai/prompt";
+import {
+  currentPageContext,
+  referenceContext,
+  retrieveDocs,
+} from "@/lib/ai/doc-retrieval";
+import { chatResponse, javaMessages } from "@/lib/ai/chat-bridge";
 import { limitChat, rateLimitResponse } from "@/lib/rate-limit";
-import fs from "fs/promises";
-import path from "path";
-
-// 缓存解析后的 MDX 文本，减少重复的磁盘 I/O 和正则解析开销
-const mdxContentCache = new Map<string, string>();
+import { resolveUserId } from "@/lib/server-auth";
 
 // 流式响应最长30秒
 export const maxDuration = 30;
 
-interface ChatRequest {
-  messages: UIMessage[];
-  system?: string;
-  pageContext?: {
-    title?: string;
-    description?: string;
-    content?: string;
-    slug?: string;
-    locale?: string;
-  };
-  provider?: AIProvider;
-  apiKey?: string;
-  chatId?: string;
-}
-
-import { resolveUserId } from "@/lib/server-auth";
-
 export async function POST(req: Request) {
   // 只解析一次请求。携带图片时使用更严格的限流窗口，格式错误的请求同样计入限流。
-  let body: ChatRequest | null = null;
-  try {
-    body = await req.json();
-  } catch {
-    // 限流后统一返回无效请求。
-  }
-  const rl = await limitChat(req, messagesHaveImage(body?.messages));
+  const input = await readAssistantBody(req);
+  const value = "value" in input ? input.value : null;
+  const rawMessages =
+    value && typeof value === "object" && "messages" in value
+      ? value.messages
+      : null;
+  const rl = await limitChat(req, messagesHaveImage(rawMessages));
   if (!rl.success) return rateLimitResponse(rl);
-  if (!body || !Array.isArray(body.messages)) {
+  if ("response" in input) return input.response;
+  const parsed = assistantRequest.safeParse(input.value);
+  if (!parsed.success) {
     return Response.json({ error: "Invalid chat request" }, { status: 400 });
   }
+  const body = parsed.data;
+  // 在分流前兼容旧版纯文本消息。临时 ID 仅供 SDK 在本次请求内使用。
+  const messages = body.messages.map((item, index) => ({
+    id: item.id ?? String(index),
+    role: item.role,
+    parts: item.parts ?? [{ type: "text" as const, text: item.content }],
+  }));
+  const last = messages.at(-1);
+
+  // 两条推理路径共用本次检索，代理失败时不重查。原始消息供历史保存，不能混入检索资料。
+  const location = {
+    slug: body.pageContext?.slug,
+    locale: body.pageContext?.locale,
+  };
+  let references: Promise<string> | undefined;
+  const docsForTurn = () =>
+    (references ??= Promise.all([
+      currentPageContext(location),
+      retrieveDocs(messages, location),
+    ]).then(([page, refs]) => page + referenceContext(refs)));
 
   // Java 流式接口只支持站点模型。自带密钥的对话直接由所选服务商处理。
   const satoken = req.headers.get("x-satoken");
-  if (satoken && (body.provider ?? "intern") === "intern" && !body.apiKey) {
+  const proxyMessages =
+    satoken && (body.provider ?? "intern") === "intern" && !body.apiKey
+      ? javaMessages(messages)
+      : null;
+  if (satoken && proxyMessages?.length) {
     try {
       const backendUrl = process.env.BACKEND_URL;
       if (!backendUrl) throw new Error("BACKEND_URL is not configured.");
 
+      const docs = await docsForTurn();
+      // 仅修改代理的纯文本副本。检索资料与提问同属用户层，浏览器提供的页面和偏好不发给 Java。
+      const question = proxyMessages.at(-1);
+      if (docs && question?.role === "user")
+        question.content = docs + question.content;
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 5000); // 5秒超时
 
@@ -64,7 +81,12 @@ export async function POST(req: Request) {
             "Content-Type": "application/json",
             satoken,
           },
-          body: JSON.stringify({ messages: body.messages }),
+          body: JSON.stringify({
+            messages: [
+              { role: "system", content: systemMessage },
+              ...proxyMessages,
+            ],
+          }),
           redirect: "error",
           signal: controller.signal,
         });
@@ -73,23 +95,10 @@ export async function POST(req: Request) {
         clearTimeout(timeoutId);
       }
 
-      // 如果 Java 后端返回成功，则直接把它的流传回浏览器，提前结束
-      if (proxyRes.ok && proxyRes.body) {
-        console.log(
-          "[Chat Fallback Proxy] 🚀 Java Backend responded successfully. Piping stream...",
-        );
-        return new Response(proxyRes.body, {
-          headers: {
-            "Content-Type":
-              proxyRes.headers.get("Content-Type") ||
-              "text/plain; charset=utf-8",
-          },
-        });
-      } else {
-        console.warn(
-          `[Chat Fallback Proxy] ⚠️ Java Backend returned status: ${proxyRes.status}, fallback to local Next.js inference.`,
-        );
-      }
+      const reply = proxyRes.ok ? chatResponse(proxyRes) : null;
+      if (reply) return reply;
+      await proxyRes.body?.cancel();
+      console.warn("[Chat] 后端未返回可用的回复流，使用站点模型。");
     } catch {
       console.warn("[Chat Fallback Proxy] 后端暂不可用，改用站点模型。");
     }
@@ -98,7 +107,6 @@ export async function POST(req: Request) {
 
   try {
     const {
-      messages,
       system,
       pageContext,
       provider = "intern", // 默认使用书生模型
@@ -123,49 +131,23 @@ export async function POST(req: Request) {
       );
     }
 
-    // 如果有 slug 但没有 content，尝试在服务端读取内容
-    if (pageContext?.slug && !pageContext.content) {
-      try {
-        const slugArray = pageContext.slug.split("/");
-        // 不传 locale 会固定拿到 zh 原文，/en 页的助手就读中文；非法值交给 fallback（zh）
-        const locale = hasLocale(routing.locales, pageContext.locale)
-          ? pageContext.locale
-          : undefined;
-        const page = source.getPage(slugArray, locale);
-
-        if (page) {
-          const cachedContent = mdxContentCache.get(page.path);
-
-          // 在生产环境下使用缓存，开发环境下不使用以支持文档热更新
-          if (cachedContent) {
-            console.log("[Cache hit!!!!]", page.path);
-            pageContext.content = cachedContent;
-          } else {
-            const fullFilePath = path.join(
-              process.cwd(),
-              // 2026-05 i18n 改造：mdx 内容从 app/docs 迁到 content/docs
-              "content/docs",
-              page.path,
-            );
-            const rawContent = await fs.readFile(fullFilePath, "utf-8");
-            const content = extractTextFromMDX(rawContent);
-
-            mdxContentCache.set(page.path, content);
-            pageContext.content = content;
-          }
-        }
-      } catch (error) {
-        console.warn(
-          "Failed to fetch content for slug:",
-          pageContext.slug,
-          error,
-        );
-        // 出错时不中断，只是缺少上下文
-      }
+    // 传入路径时只使用服务端公开页面。查无此页或读取失败时，也不能回填浏览器传来的内容。
+    const standalone =
+      pageContext?.slug === undefined ? pageContext : undefined;
+    // 参考资料只附在本次用户提问前，保留图片及多轮消息顺序，历史只读原始提问。
+    const modelInput = messages.slice();
+    if (last?.role === "user" && last.parts.length) {
+      const context = [
+        buildUserContext(system, standalone) ?? "",
+        await docsForTurn(),
+      ]
+        .filter(Boolean)
+        .map((text) => ({ type: "text" as const, text }));
+      modelInput[modelInput.length - 1] = {
+        ...last,
+        parts: [...context, ...last.parts],
+      };
     }
-
-    // 构建系统消息，包含页面上下文
-    const systemMessage = buildSystemMessage(system, pageContext);
 
     // 根据Provider获取 AI 模型实例
     const model = getModel(
@@ -179,7 +161,7 @@ export async function POST(req: Request) {
     const result = streamText({
       model: model,
       system: systemMessage,
-      messages: await convertToModelMessages(messages || []),
+      messages: await convertToModelMessages(modelInput),
       // 第三方错误可能包含请求头、提示词或密钥，不使用 SDK 的默认错误日志。
       onError: () => console.error("生成对话回复失败。"),
       onFinish: async ({ text }) => {
@@ -195,22 +177,12 @@ export async function POST(req: Request) {
             return;
           }
 
-          // 从 parts 数组中提取最后一条 user 消息的纯文本；AI SDK v5 没有 content
-          // 字段，需要自己拼。空消息（role 不是 user 或 parts 为空）就传 null，
-          // 后端看到 null/空串会跳过插入，语义和原 Prisma 版 if 判断保持一致。
-          const safeMessages = messages || [];
-          const lastUserMessage = safeMessages[safeMessages.length - 1];
           const userContent =
-            lastUserMessage && lastUserMessage.role === "user"
-              ? Array.isArray(lastUserMessage.parts)
-                ? lastUserMessage.parts
-                    .filter((part) => part.type === "text")
-                    .map(
-                      (part) => (part as { type: "text"; text: string }).text,
-                    )
-                    .join("\n")
-                : (lastUserMessage as unknown as { content?: string })
-                    ?.content || ""
+            last?.role === "user"
+              ? last.parts
+                  .filter((part) => part.type === "text")
+                  .map((part) => part.text)
+                  .join("\n")
               : "";
 
           // 后端用 sa-token 从 header 取 userId 关联会话；匿名请求不带 satoken
@@ -360,29 +332,4 @@ function mapUpstreamError(err: unknown): MappedUpstreamError | null {
     };
   }
   return null;
-}
-
-// 提取纯文本内容，过滤掉 MDX 语法
-function extractTextFromMDX(content: string): string {
-  let text = content
-    .replace(/^---[\s\S]*?---/m, "") // 移除头部元数据 (frontmatter)
-    .replace(/```[\s\S]*?```/g, "") // 移除代码块
-    .replace(/`([^`]+)`/g, "$1"); // 移除内联代码符号，保留内容
-
-  // 递归移除 HTML/MDX 标签，防止嵌套标签清理不干净
-  let prevText;
-  do {
-    prevText = text;
-    text = text.replace(/<[^>]+>/g, "");
-  } while (text !== prevText);
-
-  return text
-    .replace(/\*\*([^*]+)\*\*/g, "$1") // 移除粗体符号，保留文字
-    .replace(/\*([^*]+)\*/g, "$1") // 移除斜体符号，保留文字
-    .replace(/#{1,6}\s+/g, "") // 移除标题符号 (#)
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1") // 移除链接语法，仅保留链接文本
-    .replace(/!\[([^\]]*)\]\([^)]+\)/g, "$1") // 移除图片语法，保留 alt 文本
-    .replace(/[#*`()[!\]!]/g, "") // 移除剩余的常用 Markdown 符号
-    .replace(/\n{2,}/g, "\n") // 规范化换行，将多余的空行合并
-    .trim();
 }

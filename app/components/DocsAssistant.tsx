@@ -10,6 +10,11 @@ import { useAISDKRuntime } from "@assistant-ui/react-ai-sdk";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, generateId } from "ai";
 import { useAuth } from "@/lib/use-auth";
+import {
+  AssistantInputError,
+  chatPayload,
+  suggestionMessages,
+} from "@/lib/ai/assistant-messages";
 import { fetchAssistant } from "@/lib/assistant-session";
 import { AssistantModal } from "@/app/components/assistant-ui/assistant-modal";
 import {
@@ -67,6 +72,27 @@ function DocsAssistantInner({ pageContext }: DocsAssistantProps) {
           provider,
           apiKey: provider === "intern" ? undefined : apiKey,
           chatId,
+        },
+        prepareSendMessagesRequest: ({
+          body,
+          messages,
+          id,
+          trigger,
+          messageId,
+        }) => {
+          const payload = chatPayload(messages, {
+            ...body,
+            id,
+            trigger,
+            messageId,
+          });
+          if (!payload)
+            throw new AssistantInputError(
+              pageContext.locale === "en"
+                ? "Edit this message to remove unsupported or oversized attachments, then retry."
+                : "请编辑这条消息，移除格式不支持或过大的附件后重试。",
+            );
+          return { body: payload };
         },
         fetch: (_url, init) => fetchAssistant("/api/chat", sessionMarker, init),
       }),
@@ -184,6 +210,8 @@ function DocsAssistantInner({ pageContext }: DocsAssistantProps) {
 
   useEffect(() => {
     const prevStatus = prevStatusRef.current;
+    // 只有附件、没有文字时可以提前结束，避免状态更新再次触发同一轮预取。
+    prevStatusRef.current = chatStatus;
 
     // 当用户发送新消息时（状态从非提交/流式跳转为提交/流式状态）
     const isNewRequest =
@@ -198,7 +226,11 @@ function DocsAssistantInner({ pageContext }: DocsAssistantProps) {
       setIsFetchingSuggestions(true);
       setShowSuggestionsLoader(false);
 
-      const currentMessages = messages;
+      const currentMessages = suggestionMessages(messages);
+      if (!currentMessages.length) {
+        setIsFetchingSuggestions(false);
+        return;
+      }
 
       (async () => {
         try {
@@ -248,9 +280,6 @@ function DocsAssistantInner({ pageContext }: DocsAssistantProps) {
         setShowSuggestionsLoader(false);
       }
     }
-
-    // 最关键：更新过去的聊天状态
-    prevStatusRef.current = chatStatus;
   }, [
     chatStatus,
     messages,
@@ -373,6 +402,8 @@ function deriveAssistantError(
     return fallback;
   }
 
+  if (err instanceof AssistantInputError)
+    return { message: err.message, showSettingsCTA: false };
   const maybeError = coerceAssistantErrorPayload(err);
 
   let message = "";

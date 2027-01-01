@@ -71,6 +71,10 @@ jobs:
       - name: 运行回归测试
         run: pnpm test --maxWorkers=2
 
+      - name: 在隔离的 Redis 中校验分钟和日额度
+        timeout-minutes: 3
+        run: pnpm exec tsx scripts/verify-redis-quota.ts
+
       - name: 检查代码和类型
         run: |
           pnpm lint
@@ -102,5 +106,7 @@ jobs:
             --retry-delay 1 --max-time 3 --retry-max-time 45 "$origin/site.webmanifest" >/dev/null
           kill -0 "$server"
           timeout 90s node scripts/verify-security-headers.mjs "$origin"
+          # 模拟本地 Java 流，核对检索与会话边界，并验证无 Redis 时两条路由仍共享限额。
+          timeout 45s node scripts/verify-ai-quota.mjs "$origin"
           # 用临时回环服务验证同源转发，不使用真实登录凭据。
           timeout 45s node scripts/verify-browser-session.mjs "$origin"

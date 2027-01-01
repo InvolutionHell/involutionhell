@@ -5,6 +5,8 @@ import {
   ErrorPrimitive,
   MessagePrimitive,
   ThreadPrimitive,
+  useAui,
+  useAuiEvent,
   useMessage,
 } from "@assistant-ui/react";
 import {
@@ -20,8 +22,9 @@ import {
   RefreshCwIcon,
   Square,
 } from "lucide-react";
-import type { FC } from "react";
-import { useCallback, useState } from "react";
+import type { ComponentPropsWithoutRef, FC } from "react";
+import { useCallback, useId, useState } from "react";
+import { useLocale } from "next-intl";
 
 import {
   ComposerAttachments,
@@ -34,6 +37,11 @@ import { ToolFallback } from "@/app/components/assistant-ui/tool-fallback";
 import { TooltipIconButton } from "@/app/components/assistant-ui/tooltip-icon-button";
 import { useAssistantSettings } from "@/app/hooks/useAssistantSettings";
 import { Button } from "@/components/ui/button";
+import {
+  attachmentPasteIssue,
+  type AttachmentIssue,
+  MAX_ATTACHMENT_NAME,
+} from "@/lib/ai/attachment-policy";
 import { cn } from "@/lib/utils";
 import { LazyMotion, MotionConfig, domAnimation } from "motion/react";
 import * as m from "motion/react-m";
@@ -330,6 +338,60 @@ const ThreadWelcomeSuggestions: FC<ThreadWelcomeSuggestionsProps> = ({
   );
 };
 
+const attachmentNotices = {
+  zh: {
+    type: "未添加附件。请粘贴 PNG、JPEG、WebP、GIF、PDF、纯文本、Markdown、CSV 或 JSON 文件。",
+    empty: "未添加附件。请移除空文件后再粘贴。",
+    name: `未添加附件。请将文件名缩短到 ${MAX_ATTACHMENT_NAME} 个字符以内。`,
+    size: "未添加附件。单条消息的附件总计不能超过 10 MiB，请移除部分附件或压缩文件后再试。",
+  },
+  en: {
+    type: "No files added. Paste PNG, JPEG, WebP, GIF, PDF, plain text, Markdown, CSV or JSON files.",
+    empty: "No files added. Remove empty files before pasting.",
+    name: `No files added. Shorten file names to ${MAX_ATTACHMENT_NAME} characters or fewer.`,
+    size: "No files added. Attachments must total 10 MiB or less per message. Remove or compress some files and try again.",
+  },
+} satisfies Record<"zh" | "en", Record<AttachmentIssue, string>>;
+
+function ComposerInput(
+  props: ComponentPropsWithoutRef<typeof ComposerPrimitive.Input>,
+) {
+  const api = useAui();
+  const locale = useLocale();
+  const noticeId = useId();
+  const [issue, setIssue] = useState<AttachmentIssue | null>(null);
+  useAuiEvent("composer.send", () => setIssue(null));
+
+  return (
+    <>
+      <ComposerAttachments />
+      <ComposerPrimitive.Input
+        {...props}
+        aria-describedby={issue ? noticeId : undefined}
+        onChange={() => setIssue(null)}
+        onPaste={(event) => {
+          // 在 SDK 转码并写入历史前拦下整批文件，保留草稿和已经添加的附件。
+          const problem = attachmentPasteIssue(
+            Array.from(event.clipboardData.files),
+            api.composer().getState().attachments,
+          );
+          if (problem) event.preventDefault();
+          setIssue(problem);
+        }}
+      />
+      {issue && (
+        <p
+          id={noticeId}
+          role="alert"
+          className="px-3 pb-2 text-sm text-destructive"
+        >
+          {attachmentNotices[locale === "en" ? "en" : "zh"][issue]}
+        </p>
+      )}
+    </>
+  );
+}
+
 // 输入框组件 Props
 interface ComposerProps {
   isSettingsOpen: boolean;
@@ -381,8 +443,7 @@ const Composer: FC<ComposerProps> = ({
             </Button>
           </div>
         )}
-        <ComposerAttachments />
-        <ComposerPrimitive.Input
+        <ComposerInput
           placeholder="Send a message..."
           className="aui-composer-input mb-1 max-h-32 min-h-16 w-full resize-none bg-transparent px-3.5 pt-1.5 pb-3 text-base outline-none placeholder:text-muted-foreground focus:outline-primary"
           rows={1}
@@ -632,8 +693,9 @@ const EditComposer: FC = () => {
   return (
     <div className="aui-edit-composer-wrapper mx-auto flex w-full max-w-[var(--thread-max-width)] flex-col gap-4 px-2 first:mt-4">
       <ComposerPrimitive.Root className="aui-edit-composer-root ml-auto flex w-full max-w-7/8 flex-col rounded-xl bg-muted">
-        <ComposerPrimitive.Input
+        <ComposerInput
           className="aui-edit-composer-input flex min-h-[60px] w-full resize-none bg-transparent p-4 text-foreground outline-none"
+          aria-label="Edit message"
           autoFocus
         />
 
