@@ -193,6 +193,9 @@ describe("性能指标", () => {
   it.each([
     "/login",
     "/zh/settings",
+    "/zh/charity",
+    "/en/charity/",
+    "/charity",
     "/en/sso/authorize?code=example",
     "/zh/admin/users",
     "https://other.invalid/docs",

@@ -49,7 +49,7 @@ export function sanitizeSpeedVital(
     url.origin !== origin ||
     url.username ||
     url.password ||
-    /^(?:\/(?:zh|en))?\/(?:login|sso|settings|admin)(?:\/|$)/i.test(
+    /^(?:\/(?:zh|en))?\/(?:login|sso|settings|admin|charity)(?:\/|$)/i.test(
       url.pathname,
     )
   )

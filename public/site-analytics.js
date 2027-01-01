@@ -1,8 +1,8 @@
-// 只在公开页面初始化统计，避免在登录和授权入口加载外部脚本。
+// 只在公开页面初始化统计，避免在账号入口和成员看板加载外部脚本。
 // 此脚本在页面空闲后运行，因此以执行时的地址为准。
 (() => {
   const { pathname, search, hash } = window.location;
-  if (/^\/(?:zh\/|en\/)?(?:login|sso|settings|admin)(?:\/|$)/i.test(pathname))
+  if (/^\/(?:zh\/|en\/)?(?:login|sso|settings|admin|charity)(?:\/|$)/i.test(pathname))
     return;
   for (const values of [search, hash.slice(1)]) {
     for (const name of new URLSearchParams(values).keys()) {
